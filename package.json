@@ -1,0 +1,9 @@
+{
+  "name": "my2027",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.mjs",
+    "stamp": "node scripts/stamp.mjs write"
+  }
+}

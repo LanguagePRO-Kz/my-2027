@@ -1,0 +1,10 @@
+# Личные данные: никогда не публикуются
+my-goals.json
+my-goals*.json
+planer-copy-*.json
+*.private.json
+.env*
+# Служебное
+.claude/
+.DS_Store
+node_modules/

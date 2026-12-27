@@ -1,0 +1,30 @@
+// Работа без интернета: все файлы планера лежат в кэше. Запросы к GitHub сюда не попадают.
+const VERSION = '9ea192325f07';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css',
+  'js/app.js', 'js/db.js', 'js/hero.js', 'js/model.js', 'js/parse.js', 'js/sync.js',
+  'fonts/PTSans-Regular.woff', 'fonts/PTSans-Bold.woff', 'fonts/PTSansNarrow-Bold.woff',
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = `my2027-${VERSION}`;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('my2027-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
+  e.respondWith(caches.open(CACHE).then(async (c) => {
+    const hit = await c.match(e.request, { ignoreSearch: true });
+    if (hit) return hit;
+    try { return await fetch(e.request); } catch (err) {
+      if (e.request.mode === 'navigate') return c.match('index.html');
+      throw err;
+    }
+  }));
+});
