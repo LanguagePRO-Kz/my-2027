@@ -331,6 +331,34 @@ export function addMonths(key, n) {
   const d = toDate(monthStart(key));
   return dayKey(new Date(d.getFullYear(), d.getMonth() + n, 1, 12));
 }
+export const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+// Полночь в конце дня записываем как 23:59: времени 24:00 в полях не бывает.
+export const hhmm = (m) => (m >= 1440 ? '23:59' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+// Сколько места занимает запись. Без конца: событие час, дело полчаса.
+export function slotOf(x) {
+  const from = mins(x.time);
+  const end = x.end && mins(x.end) > from ? (x.end === '23:59' ? 1440 : mins(x.end)) : from + (x.type === 'task' ? 30 : 60);
+  return { from, to: Math.min(1440, end) };
+}
+// Записи, которые пересекаются по времени, встают рядом.
+export function layoutDay(items) {
+  const list = items.map((i) => ({ ...i })).sort((a, b) => a.from - b.from || b.to - a.to);
+  let group = [];
+  let edge = -1;
+  const close = () => { const cols = Math.max(0, ...group.map((i) => i.col)) + 1; group.forEach((i) => { i.cols = cols; }); };
+  list.forEach((i) => {
+    const bottom = Math.max(i.to, i.from + 25); // короткая запись всё равно занимает строку
+    if (i.from >= edge) { close(); group = []; }
+    const busy = new Set(group.filter((g) => g.bottom > i.from).map((g) => g.col));
+    i.col = 0;
+    while (busy.has(i.col)) i.col++;
+    i.bottom = bottom;
+    group.push(i);
+    edge = Math.max(group.length > 1 ? edge : -1, bottom);
+  });
+  close();
+  return list;
+}
 export function eventsOn(byId, day) {
   return ofType(byId, 'event').filter((e) => occursOn(e, day)).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 }

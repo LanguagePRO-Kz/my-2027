@@ -113,11 +113,11 @@ async function moveTask(id, column, order) {
 // Перенос на более поздний день считается. После третьего раза планер спрашивает, что делать.
 const countMove = (t, due) => ((!t.repeat && t.due && due && due > t.due) ? (t.moves || 0) + 1 : t.moves || 0);
 
-async function postpone(id, due) {
+async function postpone(id, due, extra = {}) {
   const t = get(id);
   if (!t) return;
   const moves = countMove(t, due);
-  await save({ id, due, moves });
+  await save({ ...extra, id, due, moves });
   if (moves > (t.moves || 0)) await offerSplit(id);
 }
 async function offerSplit(id) {
@@ -174,8 +174,9 @@ function taskDialog(task, isNew) {
       <label class="f">Важность<select name="priority">${options(Object.entries(M.PRIORITIES), t.priority)}</select></label>
       <label class="f">Срок<input type="date" name="due" value="${esc(t.due)}"></label>
       <label class="f">Время<input type="time" name="time" value="${esc(t.time)}"></label>
+      <label class="f">Закончить в<input type="time" name="end" value="${esc(t.end)}"></label>
+      <label class="f">Повтор<select name="repeat">${options([['', 'Один раз'], ...Object.entries(M.REPEATS).map(([k, v]) => [k, cap(v)])], t.repeat || '')}</select></label>
     </div>
-    <label class="f">Повтор<select name="repeat">${options([['', 'Один раз'], ...Object.entries(M.REPEATS).map(([k, v]) => [k, cap(v)])], t.repeat || '')}</select></label>
     <label class="f">Цель<select name="goalId">${goalOptions(t.goalId)}</select></label>
     <fieldset><legend>Чек-лист</legend><div id="rows">${(t.checklist || []).map(checkRow).join('')}</div>
       <button type="button" class="btn slim" data-act="addCheck">+ Пункт</button></fieldset>
@@ -184,13 +185,16 @@ function taskDialog(task, isNew) {
   async (f) => {
     const title = f.get('title').trim();
     if (!title) return false;
+    const time = f.get('time') || null;
+    const end = time ? f.get('end') || null : null;
+    if (end && end <= time) { toast('Конец должен быть позже начала'); return false; }
     const column = f.get('status');
     if (column === 'doing' && (isNew || col !== 'doing') && !(await wipOk(t.id))) return false;
     const repeat = f.get('repeat') || null;
     // Повтору нужен первый день, иначе неясно, от чего считать недели и месяцы.
     const due = f.get('due') || (repeat ? t.due || today : null);
     const next = {
-      ...(isNew ? t : {}), id: t.id, title, priority: f.get('priority'), due, time: f.get('time') || null, repeat,
+      ...(isNew ? t : {}), id: t.id, title, priority: f.get('priority'), due, time, end, repeat,
       goalId: f.get('goalId') || null, note: f.get('note').trim(), moves: isNew ? 0 : countMove(t, due),
       checklist: [...dlg.querySelectorAll('[data-check]')].map((r) => ({
         id: r.dataset.check, done: r.children[0].checked, text: r.children[1].value.trim(),
@@ -489,7 +493,8 @@ const ICONS = {
 };
 const calendar = makeCalendar({
   esc, ring, fmtDate, get, options, goalOptions, openDialog, foot, choose, sure, toast, days, taskItem, taskDialog, freshTask, postpone,
-  today: () => today, render: () => render(), closeDialog: () => dlg.close(),
+  today: () => today, render: () => render(),
+  hold: (on) => { dragId = on ? 'grid' : null; if (!on && renderLater) render(); }, closeDialog: () => dlg.close(),
 });
 const VIEWS = {
   today: ['Сегодня', viewToday], board: ['Доска', viewBoard], calendar: ['Календарь', calendar.viewCalendar],
@@ -522,6 +527,7 @@ function render() {
   // Недописанный текст не пропадает, когда экран обновляется.
   const drafts = [...main.querySelectorAll('[data-keep]')].map((x) => [x.id, x.value]);
   main.innerHTML = VIEWS[r][1]();
+  if (r === 'calendar') calendar.after();
   drafts.forEach(([id, v]) => { const x = document.getElementById(id); if (x) x.value = v; });
   if (r === 'today' && !ui.quick && quickText && $('#quick') && !$('#quick').value) $('#quick').value = quickText;
   if (focus) {
@@ -800,12 +806,10 @@ document.addEventListener('drop', async (e) => {
   if (cell) {
     e.preventDefault();
     const x = get(dragId);
-    const { day } = cell.dataset;
     clearDrag();
     dragId = null;
-    if (x?.type === 'event' && x.date !== day) await save({ id: x.id, date: day });
-    else if (x?.type === 'task' && x.due !== day) await postpone(x.id, day);
-    else if (renderLater) render();
+    if (renderLater) render();
+    if (x && ('grid' in cell.dataset || (x.date || x.due) !== cell.dataset.day)) await calendar.drop(x, cell, e.clientY);
     return;
   }
   const lane = dragId && e.target.closest?.('[data-lane]');

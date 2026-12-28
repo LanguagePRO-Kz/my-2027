@@ -155,3 +155,11 @@ test('быстрый ввод: события и повторы', () => {
 test('незнакомый тип записи не ломает загрузку', () => {
   assert.equal(M.readBackup('{"app":"my2027","version":1,"records":[{"id":"n1","type":"future","updatedAt":1}]}').length, 1);
 });
+test('сетка по часам: место записи и пересечения', () => {
+  assert.deepEqual(M.slotOf({ type: 'event', time: '10:00' }), { from: 600, to: 660 });
+  assert.deepEqual(M.slotOf({ type: 'task', time: '23:45' }), { from: 1425, to: 1440 });
+  assert.deepEqual(M.slotOf({ type: 'event', time: '22:00', end: '23:59' }).to, 1440);
+  assert.deepEqual([M.hhmm(545), M.hhmm(1440)], ['09:05', '23:59']);
+  const l = M.layoutDay([{ n: 'a', from: 600, to: 720 }, { n: 'b', from: 630, to: 660 }, { n: 'c', from: 660, to: 700 }, { n: 'd', from: 720, to: 780 }]);
+  assert.deepEqual(l.map((i) => [i.n, i.col, i.cols]), [['a', 0, 2], ['b', 1, 2], ['c', 1, 2], ['d', 0, 1]]);
+});
