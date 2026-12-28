@@ -2,6 +2,7 @@
 import * as M from './model.js';
 import { byId, init, save, remove, merge, backup, saveState, onChange, onGone, newId } from './db.js';
 import { parseLines, parseLine } from './parse.js';
+import { hero, climb } from './hero.js';
 import { makeCalendar } from './calendar.js';
 import { makeMoney } from './money.js';
 import { makeExtras } from './extras.js';
@@ -365,9 +366,9 @@ function viewToday() {
       <div class="dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = M.addDays(start, i); return `<i class="${M.habitDone(byId, h, d) ? 'on' : ''} ${d === today ? 'now' : ''}"></i>`; }).join('')}</div></li>`;
   };
 
-  return `<div class="todayv"><section class="hero"><div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+  return `<div class="todayv"><section class="hero">${hero(p.percent)}<div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
       <div class="cnt"><b class="count num">${n}</b><span>${label}</span></div>
-      <div class="dayring"><span class="small">${p.total ? `${p.done} из ${p.total}` : 'дел пока нет'}</span>${ring(p.percent)}</div></section>
+      <div class="dayring">${ring(p.percent)}<span class="small">${p.total ? `${p.done} из ${p.total}` : 'дел пока нет'}</span></div></section>
   <div class="grid"><div class="col">
     <section class="card sec s1"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
       ${top.length ? `<ul>${top.map(topItem).join('')}</ul>` : '<p class="empty">Добавь дело или возьми задачу с доски, и здесь появится, с чего начать.</p>'}</section>
@@ -542,6 +543,7 @@ function render() {
   // Недописанный текст не пропадает, когда экран обновляется.
   const drafts = [...main.querySelectorAll('[data-keep]')].map((x) => [x.id, x.value]);
   main.innerHTML = VIEWS[r][1]();
+  if (r === 'today') climb();
   if (r === 'calendar') calendar.after();
   if (r === 'ramazan') ramazan.after();
   drafts.forEach(([id, v]) => { const x = document.getElementById(id); if (x) x.value = v; });
