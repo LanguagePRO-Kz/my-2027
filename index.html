@@ -19,8 +19,11 @@
 <header class="top">
   <a class="logo" href="#today">Мой <b>2027</b></a>
   <nav id="nav" aria-label="Разделы"></nav>
-  <span id="save" class="save" role="status"></span>
+  <div class="state"><span id="save" class="save" role="status"></span><span id="fresh" class="fresh"></span></div>
+  <button id="refresh" class="icon" data-act="refresh" aria-label="Обновить" title="Обновить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.800M20 3v5h-5"/></svg></button>
+  <a id="gear" class="icon" href="#settings" aria-label="Настройки" title="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></a>
 </header>
+<div id="update" class="update" hidden>Вышло обновление планера <button class="btn slim main" data-act="reload">Обновить</button></div>
 <main id="main"></main>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <dialog id="ask" class="ask" aria-labelledby="ask-title"></dialog>

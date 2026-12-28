@@ -11,6 +11,9 @@ let checked = false; // репозиторий проверен: существ�
 let edits = 0;
 let notify = () => {};
 let timer;
+// Последнее известное состояние файла на GitHub: позволяет спросить «изменилось ли что-то?» одним лёгким запросом.
+let known = null; // { sha, etag, records }
+const POLL = 5000;
 
 class SyncError extends Error {}
 
@@ -30,12 +33,12 @@ export function tokenHint(key) {
   return 'По длине он верный, значит, его удалили или перевыпустили. Создай новый на GitHub.';
 }
 
-async function call(path, opt = {}) {
+async function call(path, opt = {}, extra = {}) {
   let res;
   try {
     res = await fetch(`${API}/repos/${sync.repo}${path}`, {
       ...opt, cache: 'no-store', signal: AbortSignal.timeout(25000),
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', ...extra },
     });
   } catch { throw Object.assign(new Error('offline'), { offline: true }); }
   if (res.status >= 500) throw Object.assign(new Error('offline'), { offline: true });
@@ -55,8 +58,9 @@ async function checkRepo() {
 }
 
 async function download() {
-  const res = await call(`/contents/${FILE}`);
-  if (res.status === 404) return { sha: null, records: [] };
+  const res = await call(`/contents/${FILE}`, {}, known?.etag ? { 'If-None-Match': known.etag } : {});
+  if (res.status === 304) return;
+  if (res.status === 404) { known = { sha: null, etag: null, records: [] }; return; }
   if (!res.ok) throw new SyncError(`GitHub ответил ошибкой ${res.status}.`);
   let file = await res.json();
   const { sha } = file;
@@ -66,72 +70,91 @@ async function download() {
     file = await blob.json();
   }
   try {
-    return { sha, records: readBackup(fromBase64(file.content)) };
+    known = { sha, etag: res.headers.get('etag'), records: readBackup(fromBase64(file.content)) };
+    return;
   } catch (e) {
     // Повреждённый файл не перезаписываем: в нём могут быть данные с другого устройства.
     throw new SyncError(`Файл данных на GitHub повреждён. ${e.message}`);
   }
 }
 
-async function exchange() {
+async function exchange(pull) {
   if (!checked) await checkRepo();
+  let changed = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { sha, records } = await download();
-    await merge(records, false);
+    // Свою правку отправляем сразу, если знаем состояние файла. Не угадали: GitHub ответит 409, и мы скачаем свежее.
+    if (pull || !known || attempt) {
+      const before = known;
+      await download();
+      if (known !== before) changed += await merge(known.records, false);
+    }
     const seen = edits;
-    const remote = new Map(records.map((r) => [r.id, r]));
-    const ahead = [...byId.values()].some((r) => {
+    const remote = new Map(known.records.map((r) => [r.id, r]));
+    const all = [...byId.values()];
+    const ahead = all.some((r) => {
       const other = remote.get(r.id);
       return newer(other, r) === r && JSON.stringify(other) !== JSON.stringify(r);
     });
-    if (!ahead) return seen;
-    const text = serialize(byId.values());
-    readBackup(text); // испорченный файл не отправляем никогда
+    if (!ahead) return { seen, changed };
+    const text = serialize(all);
+    const records = readBackup(text); // испорченный файл не отправляем никогда
+    const { sha } = known;
     const res = await call(`/contents/${FILE}`, {
       method: 'PUT',
       body: JSON.stringify({ message: 'Обновление планера', content: toBase64(text), ...(sha && { sha }) }),
     });
-    if (res.ok) return seen;
+    if (res.ok) {
+      const saved = await res.json().catch(() => null);
+      known = saved?.content?.sha ? { sha: saved.content.sha, etag: null, records } : null;
+      return { seen, changed };
+    }
     // Другое устройство успело раньше: скачиваем свежее и объединяем снова.
     if (res.status !== 409 && res.status !== 422) throw new SyncError(res.status === 404 ? 'У токена нет права на запись. Нужно право Contents: Read and write.' : `GitHub ответил ошибкой ${res.status}.`);
-    await new Promise((r) => { setTimeout(r, 300 + Math.random() * 900); });
+    known = null;
+    await new Promise((r) => { setTimeout(r, 200 + Math.random() * 600); });
   }
   throw new SyncError('Другое устройство сейчас тоже сохраняет. Попробую ещё раз сам.');
 }
 
 let running = null;
 let again = false;
-export function syncNow() {
+let pauseUntil = 0;
+// quiet: фоновая проверка, экран не трогаем, пока ничего не изменилось.
+export function syncNow({ quiet = false, pull = true } = {}) {
   if (!sync.connected) return Promise.resolve();
-  if (running) { again = true; return running; }
+  if (running) { if (!quiet) again = true; return running; }
   running = (async () => {
+    const before = `${sync.offline}|${sync.error}|${sync.dirty}`;
+    let fetchFirst = pull;
     do {
       again = false;
-      sync.busy = true;
-      notify();
+      if (!quiet) { sync.busy = true; notify(); }
       try {
-        const seen = await exchange();
+        const { seen } = await exchange(fetchFirst);
         sync.offline = false;
         sync.error = '';
         sync.at = Date.now();
-        await deviceSet('syncedAt', sync.at);
-        if (seen === edits) { sync.dirty = false; await deviceSet('dirty', null); } else again = true;
+        pauseUntil = 0;
+        if (!quiet || sync.dirty) await deviceSet('syncedAt', sync.at);
+        if (seen !== edits) again = true;
+        else if (sync.dirty) { sync.dirty = false; await deviceSet('dirty', null); }
       } catch (e) {
         again = false;
         sync.offline = !!e.offline;
         sync.error = e.offline ? '' : e instanceof SyncError ? e.message : `Не удалось синхронизировать: ${e.message}`;
-        schedule(60000);
+        pauseUntil = Date.now() + (e.offline ? 10000 : 60000);
       }
       sync.busy = false;
+      fetchFirst = false;
     } while (again && sync.connected);
     running = null;
-    notify();
+    if (!quiet || before !== `${sync.offline}|${sync.error}|${sync.dirty}`) notify();
   })();
   return running;
 }
 function schedule(ms) {
   clearTimeout(timer);
-  timer = setTimeout(syncNow, ms);
+  timer = setTimeout(() => syncNow({ pull: false }), ms);
 }
 
 export async function connect(repo, secret) {
@@ -144,6 +167,7 @@ export async function connect(repo, secret) {
   if (sync.error) { notify(); return false; }
   token = key;
   checked = false;
+  known = null;
   try {
     await checkRepo();
   } catch (e) {
@@ -163,6 +187,7 @@ export async function disconnect() {
   await running;
   await deviceSet('sync', null);
   token = '';
+  known = null;
   Object.assign(sync, { connected: false, error: '', offline: false });
   notify();
 }
@@ -176,11 +201,16 @@ export async function startSync(render) {
   onLocalChange(() => {
     edits++;
     sync.dirty = true;
-    if (sync.connected) schedule(2000);
+    if (sync.connected) schedule(700);
     notify();
   });
-  addEventListener('online', syncNow);
+  addEventListener('online', () => syncNow());
   addEventListener('offline', () => { sync.offline = true; notify(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden || sync.dirty) syncNow(); });
+  // Вернулись к планеру: сразу проверяем, что изменилось на других устройствах.
+  const look = () => syncNow({ quiet: !sync.dirty });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden || sync.dirty) look(); });
+  addEventListener('focus', look);
+  addEventListener('pageshow', look);
+  setInterval(() => { if (!document.hidden && Date.now() > pauseUntil) look(); }, POLL);
   syncNow();
 }

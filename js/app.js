@@ -3,6 +3,7 @@ import * as M from './model.js';
 import { byId, init, save, remove, merge, backup, saveState, onChange, onGone, newId } from './db.js';
 import { parseLines, parseLine } from './parse.js';
 import { hero } from './hero.js';
+import { makeCalendar } from './calendar.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -28,7 +29,7 @@ const num = (v) => {
   return s !== '' && Number.isFinite(Number(s)) ? Number(s) : null;
 };
 const when = (t) => {
-  if (t.repeat) return 'каждый день';
+  if (t.repeat) return M.REPEATS[t.repeat];
   if (!t.due) return '';
   return t.due === today ? 'сегодня' : t.due === M.addDays(today, 1) ? 'завтра' : fmtDate(t.due);
 };
@@ -75,12 +76,14 @@ function choose(title, text, buttons) {
 const sure = async (title, text, yes) => (await choose(title, text, [['yes', yes, 'main'], ['no', 'Отмена']])) === 'yes';
 
 /* ---------- действия с задачами: одни и те же во всех разделах ---------- */
-async function toggleTask(id) {
+async function toggleTask(id, on) {
   const t = get(id);
   if (!t) return;
-  const done = !M.isDone(byId, t, today);
+  // Повтор отмечается за свой день: тот, что в календаре, или последний наступивший.
+  const day = t.repeat ? on || M.currentOcc(t, today) || t.due || today : null;
+  const done = !M.isDoneOn(byId, t, day);
   if (t.repeat) {
-    await save({ id: M.markId('occ', id, today), type: 'occ', taskId: id, day: today, done });
+    await save({ id: M.markId('occ', id, day), type: 'occ', taskId: id, day, done, doneAt: done ? today : null });
   } else if (done) {
     await save({ id, status: 'done', prev: t.status, doneAt: today });
   } else {
@@ -172,7 +175,7 @@ function taskDialog(task, isNew) {
       <label class="f">Срок<input type="date" name="due" value="${esc(t.due)}"></label>
       <label class="f">Время<input type="time" name="time" value="${esc(t.time)}"></label>
     </div>
-    <label class="check"><input type="checkbox" name="repeat"${t.repeat ? ' checked' : ''}>Повторять каждый день</label>
+    <label class="f">Повтор<select name="repeat">${options([['', 'Один раз'], ...Object.entries(M.REPEATS).map(([k, v]) => [k, cap(v)])], t.repeat || '')}</select></label>
     <label class="f">Цель<select name="goalId">${goalOptions(t.goalId)}</select></label>
     <fieldset><legend>Чек-лист</legend><div id="rows">${(t.checklist || []).map(checkRow).join('')}</div>
       <button type="button" class="btn slim" data-act="addCheck">+ Пункт</button></fieldset>
@@ -183,8 +186,9 @@ function taskDialog(task, isNew) {
     if (!title) return false;
     const column = f.get('status');
     if (column === 'doing' && (isNew || col !== 'doing') && !(await wipOk(t.id))) return false;
-    const repeat = f.get('repeat') ? 'day' : null;
-    const due = f.get('due') || null;
+    const repeat = f.get('repeat') || null;
+    // Повтору нужен первый день, иначе неясно, от чего считать недели и месяцы.
+    const due = f.get('due') || (repeat ? t.due || today : null);
     const next = {
       ...(isNew ? t : {}), id: t.id, title, priority: f.get('priority'), due, time: f.get('time') || null, repeat,
       goalId: f.get('goalId') || null, note: f.get('note').trim(), moves: isNew ? 0 : countMove(t, due),
@@ -289,21 +293,23 @@ function taskMeta(t, inGoal = false) {
     (t.moves || 0) >= M.MOVES_LIMIT ? `<span class="warn">переносов: ${t.moves}</span>` : ''}${
     goal ? `<span>${esc(goal.title)}</span>` : ''}</div>`;
 }
-const check = (t) => `<input type="checkbox" data-act="toggle" data-id="${esc(t.id)}" aria-label="Готово: ${esc(t.title)}"${M.isDone(byId, t, today) ? ' checked' : ''}>`;
-const taskItem = (t, tools = '', inGoal = false) => `<li class="item ${M.isDone(byId, t, today) ? 'done' : ''}">${check(t)}<div class="body">
+const doneFor = (t, day) => (day ? M.isDoneOn(byId, t, day) : M.isDone(byId, t, today));
+const check = (t, day) => `<input type="checkbox" data-act="toggle" data-id="${esc(t.id)}" data-day="${day || ''}" aria-label="Готово: ${esc(t.title)}"${doneFor(t, day) ? ' checked' : ''}>`;
+const taskItem = (t, tools = '', inGoal = false, day = null) => `<li class="item ${doneFor(t, day) ? 'done' : ''}"${day && !t.repeat ? ` draggable="true" data-task="${esc(t.id)}"` : ''}>${check(t, day)}<div class="body">
   <button class="link" data-act="openTask" data-id="${esc(t.id)}">${esc(t.title)}</button>${taskMeta(t, inGoal)}${tools}</div></li>`;
 
 function quickRow(x, i) {
   const f = (k, label, type = 'text', attr = '') => `<label class="f">${label}<input type="${type}" data-q="${i}" data-k="${k}" value="${esc(x[k] ?? '')}" ${attr}></label>`;
   const goal = `<label class="f">Цель<select data-q="${i}" data-k="goalId">${goalOptions(x.goalId)}</select></label>`;
   const more = {
-    task: `${f('due', 'Срок', 'date')}${f('time', 'Время', 'time')}<label class="f">Повтор<select data-q="${i}" data-k="repeat">${options([['', 'Один раз'], ['day', 'Каждый день']], x.repeat || '')}</select></label>${goal}`,
+    task: `${f('due', 'Срок', 'date')}${f('time', 'Время', 'time')}<label class="f">Повтор<select data-q="${i}" data-k="repeat">${options([['', 'Один раз'], ...Object.entries(M.REPEATS).map(([k, v]) => [k, cap(v)])], x.repeat || '')}</select></label>${goal}`,
     habit: `<label class="f">Как часто<select data-q="${i}" data-k="perWeek">${options([['0', 'Каждый день'], ...[1, 2, 3, 4, 5, 6].map((n) => [String(n), `${n} в неделю`])], String(x.perWeek || 0))}</select></label>${goal}`,
     expense: `${f('amount', 'Сумма, ₸', 'text', 'inputmode="decimal"')}${f('due', 'День', 'date')}`,
     goal: `${f('due', 'Срок', 'date')}${f('target', 'Число, если есть', 'text', 'inputmode="decimal"')}${f('unit', 'Единица')}`,
   };
   more.income = more.expense;
-  return `<div class="pv"><select data-q="${i}" data-k="kind" aria-label="Что это">${options([['task', 'Дело'], ['habit', 'Привычка'], ['expense', 'Расход'], ['income', 'Доход'], ['goal', 'Цель']], x.kind)}</select>
+  more.event = more.task;
+  return `<div class="pv"><select data-q="${i}" data-k="kind" aria-label="Что это">${options([['task', 'Дело'], ['event', 'Событие'], ['habit', 'Привычка'], ['expense', 'Расход'], ['income', 'Доход'], ['goal', 'Цель']], x.kind)}</select>
     <input data-q="${i}" data-k="title" value="${esc(x.title)}" aria-label="Текст"><button class="btn slim plain" data-act="quickDrop" data-i="${i}" aria-label="Убрать строку">✕</button>
     <div class="more">${more[x.kind]}</div></div>`;
 }
@@ -323,6 +329,7 @@ function viewToday() {
   const list = M.todayTasks(byId, today);
   const habits = M.ofType(byId, 'habit').filter((h) => get(h.goalId)?.status !== 'archived').sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const goals = openGoals().filter((g) => g.main).slice(0, 3);
+  const events = M.eventsOn(byId, today);
   const tx = M.ofType(byId, 'tx').filter((x) => x.date === today);
   const toNew = M.daysBetween(today, '2027-01-01');
   const left = M.daysBetween(today, '2027-12-31');
@@ -355,10 +362,11 @@ function viewToday() {
   <div class="grid"><div class="col">
     <section class="card"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
       ${top.length ? `<ul>${top.map(topItem).join('')}</ul>` : '<p class="empty">Добавь дело или возьми задачу с доски, и здесь появится, с чего начать.</p>'}</section>
-    ${late.length ? `<section class="card"><div class="head"><h2 class="warn">Просрочено</h2><span class="num">${late.length}</span></div><ul>${late.map((t) => taskItem(t, `<div class="tools">
+    ${late.length ? `<section class="card"><div class="head"><h2 class="warn">Просрочено</h2><span class="num">${late.length}</span></div><ul>${late.map((t) => taskItem(t, t.repeat ? `<div class="tools"><button class="btn slim" data-act="skipOcc" data-id="${esc(t.id)}">Пропустить этот раз</button></div>` : `<div class="tools">
       <button class="btn slim" data-act="toDay" data-n="0" data-id="${esc(t.id)}">На сегодня</button><button class="btn slim" data-act="toDay" data-n="1" data-id="${esc(t.id)}">На завтра</button></div>`)).join('')}</ul></section>` : ''}
     <section class="card"><div class="head"><h2>Дела на сегодня</h2>${list.length ? `<span class="muted num">${list.filter((t) => M.isDone(byId, t, today)).length} из ${list.length}</span>` : ''}</div>
-      ${list.length ? `<ul>${list.map((t) => taskItem(t)).join('')}</ul>` : '<p class="empty">На сегодня ничего не записано.</p>'}
+      ${events.length ? `<ul>${events.map((e) => calendar.eventItem(e, today)).join('')}</ul>` : ''}
+      ${list.length ? `<ul>${list.map((t) => taskItem(t)).join('')}</ul>` : events.length ? '' : '<p class="empty">На сегодня ничего не записано.</p>'}
       <form class="add" data-form="addToday"><input id="add-today" data-keep name="title" maxlength="300" autocomplete="off" aria-label="Новое дело" placeholder="Добавить дело"><button class="btn main" aria-label="Добавить">+</button></form>
       <label class="check"><input type="checkbox" data-act="addDaily"${ui.addDaily ? ' checked' : ''}>Повторять каждый день</label></section>
   </div><div class="col">
@@ -474,15 +482,41 @@ function viewSettings() {
 const ICONS = {
   today: '<path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
   board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/>',
-  goals: '<path d="M3 20l6.5-12 4 7 2.5-4 5 9z"/><path d="M9.500 8V3l4 1.600-4 1.600"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  overview: '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>',
+  goals: '<path d="M3 20l6.5-12 4 7 2.5-4 5 9z"/><path d="M9.5 8V3l4 1.6-4 1.6"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const VIEWS = { today: ['Сегодня', viewToday], board: ['Доска', viewBoard], goals: ['Цели', viewGoals], settings: ['Настройки', viewSettings] };
+const calendar = makeCalendar({
+  esc, ring, fmtDate, get, options, goalOptions, openDialog, foot, choose, sure, toast, days, taskItem, taskDialog, freshTask, postpone,
+  today: () => today, render: () => render(), closeDialog: () => dlg.close(),
+});
+const VIEWS = {
+  today: ['Сегодня', viewToday], board: ['Доска', viewBoard], calendar: ['Календарь', calendar.viewCalendar],
+  goals: ['Цели', viewGoals], overview: ['Обзор', calendar.viewOverview], settings: ['Настройки', viewSettings],
+};
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'today');
 
+function renderStatus() {
+  const s = $('#save');
+  const state = saveState.status === 'error' || sync.error ? 'error' : saveState.status === 'saving' ? 'saving'
+    : sync.busy ? 'sync' : sync.connected && sync.dirty ? 'wait' : 'saved';
+  s.className = `save ${state}`;
+  s.textContent = { saved: 'сохранено', saving: 'сохраняю', sync: 'синхронизация', wait: sync.offline ? 'ждёт сети' : 'отправляю', error: 'ошибка' }[state];
+  s.title = saveState.error || sync.error;
+  const ago = sync.at ? Date.now() - sync.at : null;
+  $('#fresh').textContent = !sync.connected ? '' : sync.offline ? 'нет сети' : ago === null ? '' : ago < 20000 ? 'обновлено только что'
+    : `обновлено в ${new Date(sync.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  $('#refresh').classList.toggle('spin', sync.busy);
+}
+let renderLater = false;
+let dragId = null;
 function render() {
   const r = route();
-  $('#nav').innerHTML = Object.entries(VIEWS).map(([k, [t]]) => `<a href="#${k}"${k === r ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</a>`).join('');
+  if (dragId) { renderLater = true; return; } // не выдёргиваем карточку из-под мыши
+  renderLater = false;
+  $('#gear').toggleAttribute('aria-current', r === 'settings');
+  $('#nav').innerHTML = Object.entries(VIEWS).filter(([k]) => k !== 'settings').map(([k, [t]]) => `<a href="#${k}"${k === r ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</a>`).join('');
   const el = document.activeElement;
   const focus = main.contains(el) && el.id ? { id: el.id, a: el.selectionStart, b: el.selectionEnd } : null;
   // Недописанный текст не пропадает, когда экран обновляется.
@@ -495,12 +529,7 @@ function render() {
     x?.focus({ preventScroll: true });
     if (x && focus.a != null) try { x.setSelectionRange(focus.a, focus.b); } catch { /* поле без выделения */ }
   }
-  const s = $('#save');
-  const state = saveState.status === 'error' || sync.error ? 'error' : saveState.status === 'saving' ? 'saving'
-    : sync.busy ? 'sync' : sync.connected && sync.dirty ? 'wait' : 'saved';
-  s.className = `save ${state}`;
-  s.textContent = { saved: 'сохранено', saving: 'сохраняю', sync: 'синхронизация', wait: sync.offline ? 'ждёт сети' : 'отправляю', error: 'ошибка' }[state];
-  s.title = saveState.error || sync.error;
+  renderStatus();
   if (saveState.status === 'error') toast(`Не удалось сохранить: ${saveState.error}`);
 }
 
@@ -518,6 +547,7 @@ const actions = {
   openTask: (el) => { const t = get(el.dataset.id); if (t) taskDialog(t, false); },
   newTask: (el) => taskDialog(freshTask({ status: el.dataset.col, goalId: get(ui.boardGoal) ? ui.boardGoal : null }), true),
   delTask: async (el) => { if (await sure('Удалить задачу?', 'Вернуть её будет нельзя.', 'Удалить')) { dlg.close(); await remove(el.dataset.id); } },
+  skipOcc: (el) => { const t = get(el.dataset.id); const day = M.currentOcc(t, today); return save({ id: M.markId('occ', t.id, day), type: 'occ', taskId: t.id, day, done: false, skip: true }); },
   toDay: (el) => postpone(el.dataset.id, M.addDays(today, Number(el.dataset.n))),
 
   topPin: (el) => {
@@ -622,7 +652,7 @@ const actions = {
 
 // Галочки и поля: срабатывают на change, а не на click.
 const changes = {
-  toggle: (el) => toggleTask(el.dataset.id),
+  toggle: (el) => toggleTask(el.dataset.id, el.dataset.day),
   mark: (el) => save({ id: M.markId('mark', el.dataset.id, today), type: 'mark', habitId: el.dataset.id, day: today, done: el.checked }),
   addDaily: (el) => { ui.addDaily = el.checked; },
   boardGoal: (el) => { ui.boardGoal = el.value; render(); },
@@ -641,6 +671,7 @@ async function quickSave() {
     const title = x.title.trim();
     const order = base + i;
     if (x.kind === 'task') return [freshTask({ title, due: x.due || null, time: x.time || null, repeat: x.repeat || null, goalId: x.goalId || null, order })];
+    if (x.kind === 'event') return [{ ...calendar.freshEvent(x.due || today), title, time: x.time || null, repeat: x.repeat || null, goalId: x.goalId || null }];
     if (x.kind === 'habit') return [{ id: newId(), type: 'habit', title, perWeek: Number(x.perWeek) || 0, goalId: x.goalId || null, order }];
     if (x.kind === 'goal') {
       const g = freshGoal({ title, due: x.due || null, order });
@@ -672,7 +703,7 @@ const forms = {
     const title = x.kind === 'task' ? x.title : f.title.value.trim();
     const due = x.kind === 'task' && x.due ? x.due : today;
     f.title.value = '';
-    const repeat = ui.addDaily ? 'day' : null;
+    const repeat = ui.addDaily ? 'day' : x.repeat || null;
     ui.addDaily = false;
     await save(freshTask({ title, due, time: x.kind === 'task' ? x.time : null, repeat }));
     if (due > today) toast(`Записал на ${fmtDate(due)}`);
@@ -683,9 +714,21 @@ const forms = {
     const plain = x.kind === 'task';
     const title = plain ? x.title : f.title.value.trim();
     f.title.value = '';
-    await save(freshTask({ title, due: plain ? x.due : null, time: plain ? x.time : null, goalId: f.dataset.id, status: 'idea' }));
+    await save(freshTask({ title, due: plain ? x.due : null, time: plain ? x.time : null, repeat: (plain && x.repeat) || null, goalId: f.dataset.id, status: 'idea' }));
   },
 };
+
+Object.assign(actions, calendar.actions, {
+  refresh: async () => {
+    if (!sync.connected) { toast('Сначала подключи синхронизацию в настройках'); location.hash = 'settings'; return; }
+    swReg?.update().catch(() => {});
+    await syncNow();
+    if (!sync.error) toast(sync.offline ? 'Нет сети. Изменения сохранены и уйдут позже' : 'Обновлено, всё свежее');
+  },
+  reload: () => location.reload(),
+});
+Object.assign(changes, calendar.changes);
+Object.assign(forms, calendar.forms);
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -698,6 +741,7 @@ document.addEventListener('change', async (e) => {
     const x = ui.quick[Number(el.dataset.q)];
     // «Каждый день» остаётся, если привычку превратили в дело.
     if (x.kind === 'habit' && el.value === 'task' && !Number(x.perWeek)) x.repeat = 'day';
+    if (el.value === 'event') x.due = x.due || today;
     if (el.value === 'expense' || el.value === 'income') x.due = x.due || today;
     x.kind = el.value;
     render();
@@ -725,11 +769,10 @@ document.addEventListener('submit', async (e) => {
 });
 
 /* ---------- перетаскивание мышью ---------- */
-let dragId = null;
 document.addEventListener('dragstart', (e) => {
-  const c = e.target.closest?.('[data-task]');
+  const c = e.target.closest?.('[data-task], [data-event]');
   if (!c) return;
-  dragId = c.dataset.task;
+  dragId = c.dataset.task || c.dataset.event;
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', dragId);
   setTimeout(() => c.classList.add('drag'));
@@ -738,6 +781,13 @@ const clearDrag = () => document.querySelectorAll('.over, .before, .drag').forEa
 const cardBelow = (lane, y) => [...lane.querySelectorAll('[data-task]')]
   .find((c) => c.dataset.task !== dragId && y < c.getBoundingClientRect().top + c.offsetHeight / 2);
 document.addEventListener('dragover', (e) => {
+  const cell = dragId && e.target.closest?.('[data-day]:not(input):not(button)');
+  if (cell) {
+    e.preventDefault();
+    document.querySelectorAll('.over').forEach((x) => x.classList.remove('over'));
+    cell.classList.add('over');
+    return;
+  }
   const lane = dragId && e.target.closest?.('[data-lane]');
   if (!lane) return;
   e.preventDefault();
@@ -746,6 +796,18 @@ document.addEventListener('dragover', (e) => {
   cardBelow(lane, e.clientY)?.classList.add('before');
 });
 document.addEventListener('drop', async (e) => {
+  const cell = dragId && e.target.closest?.('[data-day]:not(input):not(button)');
+  if (cell) {
+    e.preventDefault();
+    const x = get(dragId);
+    const { day } = cell.dataset;
+    clearDrag();
+    dragId = null;
+    if (x?.type === 'event' && x.date !== day) await save({ id: x.id, date: day });
+    else if (x?.type === 'task' && x.due !== day) await postpone(x.id, day);
+    else if (renderLater) render();
+    return;
+  }
   const lane = dragId && e.target.closest?.('[data-lane]');
   if (!lane) return;
   e.preventDefault();
@@ -761,7 +823,7 @@ document.addEventListener('drop', async (e) => {
   dragId = null;
   await moveTask(id, lane.dataset.lane, order);
 });
-document.addEventListener('dragend', () => { dragId = null; clearDrag(); });
+document.addEventListener('dragend', () => { dragId = null; clearDrag(); if (renderLater) render(); });
 
 /* ---------- копия данных ---------- */
 async function importFile(file) {
@@ -777,6 +839,25 @@ async function importFile(file) {
   }
 }
 
+/* ---------- работа без сети и обновления ---------- */
+let swReg = null;
+async function startOffline() {
+  if (!('serviceWorker' in navigator)) return;
+  const had = !!navigator.serviceWorker.controller;
+  const version = async () => (await caches.keys()).find((k) => k.startsWith('my2027-'))?.slice(7);
+  try {
+    if (had) ui.version = await version() || ui.version;
+    // Новая версия скачалась сама. Перезагружаем только по кнопке, чтобы не потерять недописанное.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) $('#update').hidden = false; });
+    swReg = await navigator.serviceWorker.register('sw.js');
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) swReg.update().catch(() => {}); });
+    setInterval(() => swReg.update().catch(() => {}), 1800000);
+    await navigator.serviceWorker.ready;
+    if (!had) ui.version = await version() || ui.version;
+  } catch { /* браузер не разрешил офлайн-режим, планер работает и без него */ }
+  if (route() === 'settings') render();
+}
+
 /* ---------- запуск ---------- */
 const checkDay = () => { const d = M.dayKey(); if (d !== today) { today = d; render(); } };
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
@@ -789,10 +870,8 @@ try {
   onGone(() => toast('Эту запись уже удалили на другом устройстве'));
   await startSync(render);
   render();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  // Версия файлов, с которыми открыта эта страница.
-  const cache = (await caches?.keys?.().catch(() => []))?.find((k) => k.startsWith('my2027-'));
-  if (cache) { ui.version = cache.slice(7); if (route() === 'settings') render(); }
+  setInterval(renderStatus, 5000);
+  startOffline();
 } catch (e) {
   main.innerHTML = `<section class="card"><h2>Не удалось открыть хранилище</h2><p>${esc(e?.message)}</p><p>Проверь, что браузер не в режиме инкогнито, и обнови страницу.</p></section>`;
 }

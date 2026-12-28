@@ -98,3 +98,60 @@ test('100% только когда сделано всё', () => {
   assert.equal(M.pct(0.999), 99);
   assert.equal(M.pct(1), 100);
 });
+test('повторы: неделя, месяц, будни, год', () => {
+  const w = task('w', { repeat: 'week', due: '2027-03-01' });
+  assert.deepEqual(['2027-03-08', '2027-03-09', '2027-02-22'].map((d) => M.occursOn(w, d)), [true, false, false]);
+  const m = task('m', { repeat: 'month', due: '2027-01-31' });
+  assert.deepEqual(['2027-02-28', '2027-03-31', '2027-03-30', '2027-04-30'].map((d) => M.occursOn(m, d)), [true, true, false, true]);
+  assert.equal(M.occursOn({ repeat: 'work', date: '2027-03-01' }, '2027-03-13'), false);
+  assert.equal(M.occursOn({ repeat: 'year', date: '2026-05-11' }, '2027-05-11'), true);
+  assert.equal(M.occursOn({ repeat: 'day', date: '2027-03-01', until: '2027-03-05' }, '2027-03-06'), false);
+  assert.equal(M.occursOn({ repeat: 'day', date: '2027-03-01', skips: ['2027-03-03'] }, '2027-03-03'), false);
+});
+test('недельный повтор: просрочен, пока не закрыт или не пропущен', () => {
+  const w = task('w', { repeat: 'week', due: '2027-03-01' });
+  const db = store(w);
+  assert.equal(M.isOverdue(db, w, T), true); // понедельник 8-го не закрыт
+  assert.match(M.whyTop(db, w, T), /на 2 дня/);
+  db.set('occ:w:2027-03-08', { id: 'occ:w:2027-03-08', type: 'occ', skip: true });
+  assert.equal(M.isOverdue(db, w, T), false);
+  db.set('occ:w:2027-03-08', { id: 'occ:w:2027-03-08', type: 'occ', done: true, doneAt: T });
+  assert.equal(M.isDone(db, w, T), true);
+  assert.equal(M.todayTasks(db, T).length, 1);
+  assert.equal(M.isDone(db, w, '2027-03-15'), false);
+});
+test('процент недели: дела всей недели, привычки за прошедшие дни', () => {
+  const at = new Date(2027, 2, 8, 9).getTime();
+  const mark = (h, d) => ({ id: `mark:${h}:${d}`, type: 'mark', habitId: h, done: true });
+  const db = store(task('a', { due: '2027-03-14' }), task('b', { due: '2027-03-09', status: 'done', doneAt: '2027-03-09' }),
+    task('old', { due: '2027-03-01' }), task('r', { repeat: 'day', due: '2027-03-09' }),
+    { id: `occ:r:${T}`, type: 'occ', done: true },
+    { id: 'h', type: 'habit', title: 'h', perWeek: 0, createdAt: at }, mark('h', '2027-03-08'),
+    { id: 'z', type: 'habit', title: 'z', perWeek: 2, createdAt: at }, mark('z', '2027-03-09'));
+  const p = M.weekProgress(db, T, T);
+  // дела 1/2, повтор 1/2, ежедневная привычка 1/3, недельная 1/1
+  assert.deepEqual([p.done, p.total, p.percent, p.passed], [4, 8, 50, 43]);
+  // после недели недельная привычка требует своё: 1 из 2
+  assert.equal(M.weekProgress(db, T, '2027-03-20').habits[1].need, 2);
+});
+test('год, дедлайны, итог недели', () => {
+  const g = { id: 'g', type: 'goal', title: 'g', status: 'active', main: true, due: '2027-03-20', startDate: '2027-01-01' };
+  const db = store(g, { id: 'g2', type: 'goal', title: 'g2', status: 'done' }, { id: 'g3', type: 'goal', title: 'g3', status: 'archived' },
+    task('s1', { goalId: 'g', status: 'done', doneAt: T, due: T }), task('s2', { goalId: 'g', due: '2027-03-12' }),
+    { id: 'e', type: 'event', title: 'e', date: '2027-03-01', repeat: 'week', time: '10:00' }, task('far', { due: '2027-03-24' }));
+  assert.deepEqual([M.yearProgress(db, T).percent, M.yearProgress(db, T).goals], [75, 2]);
+  assert.deepEqual(M.deadlines(db, T).map((x) => x.day), ['2027-03-12', '2027-03-15', '2027-03-20', '2027-03-22']);
+  const s = M.weekSummary(db, '2027-03-14');
+  assert.deepEqual([s.goals[0].n, s.quiet.length, s.left.map((t) => t.id)], [1, 0, ['s2']]);
+});
+test('быстрый ввод: события и повторы', () => {
+  assert.deepEqual(parseLine('событие: приём у врача 12 марта в 15:00', T), { kind: 'event', title: 'Приём у врача', due: '2027-03-12', time: '15:00' });
+  const a = parseLine('каждую пятницу отчёт в 17:00', T);
+  assert.deepEqual([a.kind, a.repeat, a.due, a.title, a.time], ['task', 'week', '2027-03-12', 'Отчёт', '17:00']);
+  assert.equal(parseLine('каждую среду созвон', T).due, T);
+  assert.equal(parseLine('каждый месяц проверить жим', T).repeat, 'month');
+  assert.equal(parseLine('каждый день читать', T).kind, 'habit');
+});
+test('незнакомый тип записи не ломает загрузку', () => {
+  assert.equal(M.readBackup('{"app":"my2027","version":1,"records":[{"id":"n1","type":"future","updatedAt":1}]}').length, 1);
+});

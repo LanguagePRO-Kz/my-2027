@@ -105,6 +105,23 @@ export function parseLine(raw, today) {
     }
   }
 
+  if ((m = line.match(/^событие\s*[:–-]\s*(.+)$/iu))) {
+    const [noDate, day] = takeDate(m[1], today);
+    const [rest, time] = takeTime(noDate);
+    return { kind: 'event', title: tidy(rest) || tidy(m[1]), due: day || today, time };
+  }
+  for (let i = 0; i < 7; i++) {
+    if ((m = line.match(re(`(?:кажд(?:ый|ую|ое)|по)\\s+(?:${WEEKDAYS[i]}|${['воскресеньям', 'понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам'][i]})`)))) {
+      const [rest, time] = takeTime(line.replace(m[0], ' '));
+      return { kind: 'task', title: tidy(rest) || tidy(line), due: addDays(today, (i - toDate(today).getDay() + 7) % 7), time, repeat: 'week' };
+    }
+  }
+  if ((m = line.match(re('каждый месяц|ежемесячно')))) {
+    const [noDate, day] = takeDate(line.replace(m[0], ' '), today);
+    const [rest, time] = takeTime(noDate);
+    return { kind: 'task', title: tidy(rest) || tidy(line), due: day || today, time, repeat: 'month' };
+  }
+
   const weekly = line.match(re('(\\d|раз|два раза|три раза)(?:\\s+раза?)?\\s+в\\s+неделю'));
   const daily = line.match(re('(?:каждый день|ежедневно|каждое утро|каждый вечер|каждую ночь)'));
   if (weekly || daily) {
