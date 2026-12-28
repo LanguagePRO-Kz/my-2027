@@ -208,11 +208,15 @@ export function metricProgress(byId, m, goal, today) {
   const left = share >= 1 ? 0 : Math.abs(m.target - value);
   let expected = null;
   let perMonth = null;
-  if (goal.due) {
-    const from = goal.startDate && goal.startDate < goal.due ? goal.startDate : addDays(goal.due, -1);
-    expected = clamp01(daysBetween(from, today) / Math.max(1, daysBetween(from, goal.due)));
-    const daysLeft = daysBetween(today > from ? today : from, goal.due);
-    if (left && daysLeft >= MONTH_DAYS) perMonth = left / (daysLeft / MONTH_DAYS);
+  // У показателя бывает свой срок: рассрочку платят уже после того, как машина куплена.
+  const due = m.due || goal.due;
+  const begin = m.startDate || goal.startDate;
+  if (due) {
+    const from = begin && begin < due ? begin : addDays(due, -1);
+    expected = clamp01(daysBetween(from, today) / Math.max(1, daysBetween(from, due)));
+    const daysLeft = daysBetween(today > from ? today : from, due);
+    // Доход за месяц не копится, делить его по месяцам нет смысла.
+    if (left && daysLeft >= MONTH_DAYS && m.src !== 'income') perMonth = left / (daysLeft / MONTH_DAYS);
   }
   return { value, counted: true, share, left, expected, perMonth };
 }
@@ -243,23 +247,28 @@ export function goalProgress(byId, goal, today) {
     parts.push(avg((m) => m.share));
     plan.push(avg((m) => m.expected ?? 0));
   }
-  const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+  // Цель с числом (подписчики, книги, вес) измеряется числом: дошёл до него, и цель закрыта полностью.
+  // Шаги дают до 10% от остатка пути. Когда показатель из «Денег», шаги и деньги весят поровну: важна и сама сделка.
+  const byNumber = parts.length === 2 && !counted.some((m) => m.metric.src);
+  const mean = (a) => (byNumber ? a[1] + (1 - a[1]) * 0.1 * a[0] : a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
   const share = mean(parts);
   const expected = mean(plan);
+  // Сделка закрыта, остались платежи: цель не просрочена, пока не вышел их срок.
+  const end = steps.length && doneSteps === steps.length ? metrics.reduce((d, x) => (d && x.metric.due > d ? x.metric.due : d), goal.due) : goal.due;
   const overdueSteps = steps.filter((t) => t.status !== 'done' && t.due && t.due < today).length;
   const dated = !!goal.due || steps.some((t) => t.due);
 
   let pace = null;
   if (goal.status === 'done') pace = 'done';
   else if (parts.length && dated) {
-    if (goal.due && goal.due < today && share < 1) pace = 'late';
+    if (end && end < today && share < 1) pace = 'late';
     else pace = share + 0.02 >= expected ? 'ok' : 'late';
   }
   return {
     percent: pct(share), share, expected, behind: Math.max(0, Math.round((expected - share) * 100)),
     pace, steps, doneSteps, stepsLeft: steps.length - doneSteps, overdueSteps, metrics,
     empty: !parts.length,
-    daysLeft: goal.due ? daysBetween(today, goal.due) : null,
+    daysLeft: end ? daysBetween(today, end) : null,
   };
 }
 

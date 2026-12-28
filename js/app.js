@@ -693,7 +693,7 @@ const actions = {
       ${way.groups.map((g) => (g.key === 'main' ? `<h3 class="wayh">${names.main}</h3><div class="bars">${g.items.map((x) => row(x.title, x.share, g.w / g.items.length)).join('')}</div>`
     : `${g.key === 'other' || way.groups.length === 1 ? '<h3 class="wayh">Остальное</h3>' : ''}<div class="bars">${row(names[g.key], g.share, g.w)}</div>`)).join('')}
       ${months.length ? `<h3 class="wayh">По месяцам</h3><div class="lines">${months.map((x) => `<div class="line"><span>${cap(fmtDate(`${x.month}-01`, { month: 'long', year: 'numeric' }))}</span><b class="num">${x.gain < 0 ? '−' : '+'}${percent2(x.gain)}</b></div>`).join('')}</div>` : ''}
-      <p class="small muted" style="margin-top:14px">Гора растёт, когда закрываешь шаги целей и пункты их чек-листов, когда меняются показатели и когда отмечаешь дела дня. Важный шаг считается за два. Новый шаг может немного опустить процент: работы стало больше.</p>
+      <p class="small muted" style="margin-top:14px">Гора растёт, когда закрываешь шаги целей и пункты их чек-листов, когда меняются показатели и когда отмечаешь дела дня. Если у цели есть своё число, например подписчики, процент идёт по нему, а шаги немного добавляют. Важный шаг считается за два. Новый шаг может немного опустить процент: работы стало больше.</p>
       <div class="foot"><button type="button" class="btn main" data-act="closeDlg">Понятно</button></div>`, async () => true);
   },
   metricPlus: (el) => { const m = get(el.dataset.id); return save({ id: m.id, current: Math.round((m.current + 1) * 100) / 100 }); },

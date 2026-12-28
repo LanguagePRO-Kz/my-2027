@@ -56,7 +56,7 @@ test('процент цели: шаги, показатели, счётчик б
     { id: 'm', type: 'metric', goalId: 'g', title: 'm', start: 0, current: 25, target: 100 },
     { id: 'n', type: 'metric', goalId: 'g', title: 'n', start: 0, current: 900, target: null });
   const p = M.goalProgress(db, g, T);
-  assert.equal(p.percent, 38); // (50% + 25%) / 2
+  assert.equal(p.percent, 29); // 25% по числу и ещё 10% остатка пути за половину шагов: 25 + 75 * 0,1 * 0,5
   assert.equal(p.pace, 'ok');
   assert.equal(p.metrics[0].left, 75);
   assert.ok(Math.abs(p.metrics[0].perMonth - 75 / (296 / 30.44)) < 0.01);

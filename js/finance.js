@@ -120,10 +120,20 @@ export function instalment({ price, down = 0, months, markup = 0 }) {
 }
 
 /* ---------- показатели целей ---------- */
+// Самая большая сумма, которая лежала в накоплениях. Отдал её на взнос, и цель назад не откатилась.
+function potPeak(byId, pots, today) {
+  const ids = new Set(pots.map((p) => p.id));
+  const days = new Map();
+  ofType(byId, 'tx').filter((x) => ids.has(x.potId) && x.date <= today).forEach((x) => days.set(x.date, (days.get(x.date) || 0) - signed(x)));
+  let sum = pots.reduce((s, p) => s + (Number(p.start) || 0), 0);
+  let top = sum;
+  [...days].sort((a, b) => a[0].localeCompare(b[0])).forEach(([, v]) => { sum += v; top = Math.max(top, sum); });
+  return top;
+}
 // saved: всё в накоплениях, income: лучший месячный доход, pot:id копилка, debt:id выплачено по долгу или рассрочке.
 export function fromMoney(byId, src, today) {
   const [kind, id] = [src.split(':')[0], src.slice(src.indexOf(':') + 1)];
-  if (kind === 'saved') return potsTotal(byId, today);
+  if (kind === 'saved') return potPeak(byId, ofType(byId, 'pot'), today);
   if (kind === 'income') {
     const months = new Map();
     ofType(byId, 'tx').filter((x) => x.kind === 'income' && isFlow(x) && x.date <= today).forEach((x) => months.set(x.date.slice(0, 7), (months.get(x.date.slice(0, 7)) || 0) + val(x)));
@@ -131,7 +141,7 @@ export function fromMoney(byId, src, today) {
   }
   const x = live(byId, id);
   if (!x) return null;
-  return kind === 'pot' ? potSaved(byId, x, today) : (Number(x.total) || 0) - debtLeft(byId, x);
+  return kind === 'pot' ? potPeak(byId, [x], today) : (Number(x.total) || 0) - debtLeft(byId, x);
 }
 // Сколько по рассрочке выйдет до конца 2027 года: платежи после него к этой горе не относятся.
 export function yearDebt(byId, debtId) {

@@ -21,6 +21,33 @@ test('подписчики поднимают гору', () => {
   const at = (n) => { db.set('m', { ...m, current: n }); return climbYear(db, T).share; };
   near(at(10000), 0.025); near(at(50000), 0.125); near(at(100000), 0.25);
 });
+test('100 тысяч подписчиков закрывают цель целиком, шаги немного добавляют', () => {
+  const g = goal('c');
+  const q = (n, status) => M.goalProgress(store(g, { id: 'm', type: 'metric', goalId: 'c', title: 'п', start: 0, current: n, target: 100000 }, step('1', 'c', { status })), g, T).share;
+  near(q(0, 'idea'), 0); near(q(0, 'done'), 0.1); near(q(50000, 'idea'), 0.5); near(q(50000, 'done'), 0.55); near(q(100000, 'idea'), 1);
+});
+test('машина: сделка и деньги поровну, потраченный взнос не откатывает', () => {
+  const g = goal('a');
+  const tx = (id, kind, amount, date) => ({ id, type: 'tx', title: id, kind, amount, date, potId: 'p' });
+  const db = store(g, step('1', 'a'), { id: 'p', type: 'pot', title: 'p', start: 0, target: 300 }, { id: 'm', type: 'metric', goalId: 'a', title: 'взнос', start: 0, current: 0, target: 300, src: 'pot:p' });
+  const at = () => M.goalProgress(db, g, T).share;
+  near(at(), 0);
+  db.set('x', tx('x', 'expense', 300, '2027-02-01')); near(at(), 0.5);
+  db.set('y', tx('y', 'income', 300, '2027-03-01')); near(at(), 0.5);
+  assert.equal(F.potSaved(db, db.get('p'), T), 0);
+  db.get('1').status = 'done'; near(at(), 1);
+});
+test('рассрочка со своим сроком: платёж в месяц верный, купленная машина не просрочена', () => {
+  const g = goal('a', { due: '2027-03-31' });
+  const db = store(g, step('1', 'a', { due: '2027-03-31' }), { id: 'm', type: 'metric', goalId: 'a', title: 'р', start: 0, current: 0, target: 9000, startDate: '2027-04-01', due: '2027-12-31' });
+  const q = M.goalProgress(db, g, T);
+  assert.equal(Math.round(q.metrics[0].perMonth / 100), 10);
+  assert.equal(q.metrics[0].expected, 0);
+  assert.equal(M.goalProgress(db, g, '2027-04-10').pace, 'late');
+  db.get('1').status = 'done'; db.get('m').current = 1000;
+  assert.equal(M.goalProgress(db, g, '2027-04-10').pace, 'ok');
+  assert.ok(M.goalProgress(db, g, '2027-04-10').daysLeft > 200);
+});
 test('важный шаг за два, чек-лист двигает понемногу', () => {
   const g = goal('a');
   const q = (...s) => M.goalProgress(store(g, ...s), g, T).share;
