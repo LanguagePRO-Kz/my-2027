@@ -6,6 +6,7 @@ import { hero } from './hero.js';
 import { makeCalendar } from './calendar.js';
 import { makeMoney } from './money.js';
 import { makeExtras } from './extras.js';
+import { makeRamazan } from './ramazan.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -491,6 +492,7 @@ const ICONS = {
   board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   money: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3M4 7.5V17a2.5 2.5 0 0 0 2.5 2.5H20V8H6"/><circle cx="16" cy="13.7" r="1.2"/>',
+  ramazan: '<path d="M4 12a8 7 0 1 1 4 6l-4 2 1.2-4A7 7 0 0 1 4 12z"/>',
   overview: '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>',
   goals: '<path d="M3 20l6.5-12 4 7 2.5-4 5 9z"/><path d="M9.5 8V3l4 1.6-4 1.6"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -502,10 +504,11 @@ const kit = {
 };
 const extras = makeExtras(kit);
 const moneyView = makeMoney(kit);
+const ramazan = makeRamazan(kit);
 const calendar = makeCalendar({ ...kit, wheelCard: extras.wheelCard });
 const VIEWS = {
   today: ['Сегодня', viewToday], board: ['Доска', viewBoard], calendar: ['Календарь', calendar.viewCalendar],
-  money: ['Деньги', moneyView.viewMoney], goals: ['Цели', viewGoals], overview: ['Обзор', calendar.viewOverview], settings: ['Настройки', viewSettings],
+  money: ['Деньги', moneyView.viewMoney], goals: ['Цели', viewGoals], overview: ['Обзор', calendar.viewOverview], ramazan: ['Рамазан', ramazan.view], settings: ['Настройки', viewSettings],
 };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'today');
 
@@ -529,13 +532,16 @@ function render() {
   renderLater = false;
   extras.applyTheme();
   $('#gear').toggleAttribute('aria-current', r === 'settings');
-  $('#nav').innerHTML = Object.entries(VIEWS).filter(([k]) => k !== 'settings').map(([k, [t]]) => `<a href="#${k}"${k === r ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</a>`).join('');
+  $('#ram').toggleAttribute('aria-current', r === 'ramazan');
+  $('#ram').classList.toggle('soon', !ramazan.ready());
+  $('#nav').innerHTML = Object.entries(VIEWS).filter(([k]) => k !== 'settings').map(([k, [t]]) => `<a href="#${k}" class="nav-${k}"${k === r ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}${k === 'ramazan' && !ramazan.ready() ? ' <small>скоро</small>' : ''}</a>`).join('');
   const el = document.activeElement;
   const focus = main.contains(el) && el.id ? { id: el.id, a: el.selectionStart, b: el.selectionEnd } : null;
   // Недописанный текст не пропадает, когда экран обновляется.
   const drafts = [...main.querySelectorAll('[data-keep]')].map((x) => [x.id, x.value]);
   main.innerHTML = VIEWS[r][1]();
   if (r === 'calendar') calendar.after();
+  if (r === 'ramazan') ramazan.after();
   drafts.forEach(([id, v]) => { const x = document.getElementById(id); if (x) x.value = v; });
   if (r === 'today' && !ui.quick && quickText && $('#quick') && !$('#quick').value) $('#quick').value = quickText;
   if (focus) {
@@ -732,7 +738,7 @@ const forms = {
   },
 };
 
-Object.assign(actions, calendar.actions, moneyView.actions, extras.actions, {
+Object.assign(actions, calendar.actions, moneyView.actions, extras.actions, ramazan.actions, {
   refresh: async () => {
     if (!sync.connected) { toast('Сначала подключи синхронизацию в настройках'); location.hash = 'settings'; return; }
     swReg?.update().catch(() => {});
@@ -742,7 +748,7 @@ Object.assign(actions, calendar.actions, moneyView.actions, extras.actions, {
   reload: () => location.reload(),
 });
 Object.assign(changes, calendar.changes, moneyView.changes, extras.changes);
-Object.assign(forms, calendar.forms, moneyView.forms, extras.forms);
+Object.assign(forms, calendar.forms, moneyView.forms, extras.forms, ramazan.forms);
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -880,6 +886,7 @@ try {
   await init();
   onChange(render);
   onGone(() => toast('Эту запись уже удалили на другом устройстве'));
+  await ramazan.load();
   await startSync(render);
   render();
   setInterval(renderStatus, 5000);
