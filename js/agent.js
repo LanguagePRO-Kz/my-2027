@@ -47,7 +47,7 @@ export function snapshot(byId, today) {
   add('Последние траты и доходы', M.ofType(byId, 'tx').sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 40)
     .map((x) => `[${x.id}] ${x.date} ${x.kind === 'income' ? '+' : '-'}${x.amount} ${one(x.title)}${x.cat ? `, ${x.cat}` : ''}`));
   const wheel = M.ofType(byId, 'wheel').sort((a, b) => b.month.localeCompare(a.month))[0];
-  if (wheel) add(`Колесо жизни за ${wheel.month}, от 1 до 10`, [wheel.v.join(', ') + ' (здоровье, семья, друзья, дело, деньги, развитие, отдых, душа)']);
+  if (wheel) add(`Колесо баланса за ${wheel.month}, от 0 до 10`, [wheel.v.map((x) => x ?? 'нет оценки').join(', ') + ' (здоровье, семья, друзья, дело, деньги, развитие, отдых, душа)']);
   return out.join('\n');
 }
 

@@ -1,7 +1,7 @@
 // Работа без интернета: все файлы планера лежат в кэше. Запросы к GitHub сюда не попадают.
-const VERSION = 'ba52264d4fb0';
+const VERSION = '1d5a0f5eb78f';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/agent.js', 'js/app.js', 'js/calendar.js', 'js/db.js', 'js/extras.js', 'js/finance.js', 'js/hero.js', 'js/model.js', 'js/money.js', 'js/parse.js', 'js/ramazan.js', 'js/sync.js', 'js/theme.js',
+  'js/agent.js', 'js/app.js', 'js/calendar.js', 'js/db.js', 'js/extras.js', 'js/finance.js', 'js/model.js', 'js/money.js', 'js/parse.js', 'js/ramazan.js', 'js/sync.js', 'js/theme.js',
   'fonts/PTSans-Regular.woff', 'fonts/PTSans-Bold.woff', 'fonts/PTSansNarrow-Bold.woff',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const CACHE = `my2027-${VERSION}`;

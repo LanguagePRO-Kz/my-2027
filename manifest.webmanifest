@@ -1,2 +1,2 @@
-{"name":"Мой 2027","short_name":"Мой 2027","description":"Личный планер на год","lang":"ru","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#0b0607","theme_color":"#0b0607",
+{"name":"Мой 2027","short_name":"Мой 2027","description":"Личный планер на год","lang":"ru","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#f4f6fd","theme_color":"#f4f6fd",
 "icons":[{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}

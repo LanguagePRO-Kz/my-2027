@@ -2,7 +2,6 @@
 import * as M from './model.js';
 import { byId, init, save, remove, merge, backup, saveState, onChange, onGone, newId } from './db.js';
 import { parseLines, parseLine } from './parse.js';
-import { hero } from './hero.js';
 import { makeCalendar } from './calendar.js';
 import { makeMoney } from './money.js';
 import { makeExtras } from './extras.js';
@@ -293,8 +292,9 @@ function taskMeta(t, inGoal = false) {
   const goal = inGoal ? null : get(t.goalId);
   const ch = t.checklist || [];
   const late = M.isOverdue(byId, t, today);
+  const plain = route() === 'today' && !t.repeat && t.due === today; // на «Сегодня» слово «сегодня» лишнее
   return `<div class="meta">${t.time ? `<span class="num">${esc(t.time)}</span>` : ''}${
-    when(t) ? `<span class="${late ? 'warn' : ''}">${late ? 'просрочено, ' : ''}${esc(when(t))}</span>` : ''}${
+    when(t) && !plain ? `<span class="${late ? 'warn' : ''}">${late ? 'просрочено, ' : ''}${esc(when(t))}</span>` : ''}${
     t.priority === 'high' ? '<span class="p-high">важно</span>' : ''}${
     ch.length ? `<span>чек-лист ${ch.filter((c) => c.done).length} из ${ch.length}</span>` : ''}${
     (t.moves || 0) >= M.MOVES_LIMIT ? `<span class="warn">переносов: ${t.moves}</span>` : ''}${
@@ -321,10 +321,10 @@ function quickRow(x, i) {
     <div class="more">${more[x.kind]}</div></div>`;
 }
 function quickCard() {
-  return `<section class="card"><div class="head"><h2>Быстрый ввод</h2><span class="muted small">одна мысль на строку</span></div>
+  return `<section class="card sec s5"><div class="head"><h2>Быстрый ввод</h2><span class="muted small">одна мысль на строку</span></div>
     ${ui.quick ? `<p>Вот как я понял. Поправь, если что-то не так.</p><div class="preview">${ui.quick.map(quickRow).join('')}</div>
       <div class="row" style="margin-top:12px"><button class="btn main" data-act="quickSave">Сохранить</button><button class="btn" data-act="quickBack">Назад к тексту</button></div>`
-    : `<textarea id="quick" data-keep rows="4" aria-label="Мысли, по одной на строку" placeholder="позвонить маме завтра в 18:00&#10;каждый день читать 10 страниц&#10;потратил 5000 обед&#10;цель: пробежать 10 км до 1 июня"></textarea>
+    : `<textarea id="quick" data-keep rows="2" aria-label="Мысли, по одной на строку" placeholder="позвонить маме завтра в 18:00&#10;потратил 5000 обед"></textarea>
       <div class="row" style="margin-top:10px"><button class="btn main" data-act="quickParse">Разложить</button></div>`}</section>`;
 }
 let quickText = '';
@@ -345,12 +345,14 @@ function viewToday() {
   const [n, label] = toNew > 0 ? [toNew, `${M.plural(toNew, 'день', 'дня', 'дней')} до 2027`]
     : left >= 0 ? [left, `${M.plural(left, 'день', 'дня', 'дней')} до конца 2027`] : [0, '2027 год завершён'];
 
+  // Дело показываем один раз: что уже в топ-3, в списках ниже не повторяем.
+  const inTop = new Set(top.map((x) => x.task.id));
+  const late2 = late.filter((t) => !inTop.has(t.id));
+  const list2 = list.filter((t) => !inTop.has(t.id));
   const topItem = (x, i) => `<li class="item top-item ${i === 0 ? 'first' : ''} ${M.isDone(byId, x.task, today) ? 'done' : ''}">${check(x.task)}<div class="body">
-    ${i === 0 ? '<span class="small muted">Главное дело</span>' : ''}<button class="link" data-act="openTask" data-id="${esc(x.task.id)}">${esc(x.task.title)}</button>
-    <p class="small muted">${esc(x.why)}${x.task.time ? `, в ${esc(x.task.time)}` : ''}</p>
-    <div class="tools">${i ? `<button class="btn slim" data-act="topMain" title="Сделать главным делом дня" data-id="${esc(x.task.id)}">Главное</button>` : ''}
-      <button class="btn slim" data-act="topPin" data-id="${esc(x.task.id)}" data-slot="${x.slot}" aria-pressed="${x.pinned}">${x.pinned ? 'Закреплено' : 'Закрепить'}</button>
-      <button class="btn slim" data-act="topSwap" data-id="${esc(x.task.id)}" data-slot="${x.slot}">Заменить</button></div></div></li>`;
+    <button class="link" data-act="openTask" data-id="${esc(x.task.id)}">${esc(x.task.title)}</button>
+    <p class="meta"><span class="${M.isOverdue(byId, x.task, today) ? 'warn' : ''}">${i === 0 ? 'главное дело, ' : ''}${esc(x.why)}${x.task.time ? `, в ${esc(x.task.time)}` : ''}</span></p></div>
+    <button class="dotsbtn" data-act="topMore" data-id="${esc(x.task.id)}" data-slot="${x.slot}" aria-label="Что сделать с делом: ${esc(x.task.title)}">⋯</button></li>`;
 
   const start = M.weekStart(today);
   const habitItem = (h) => {
@@ -359,33 +361,33 @@ function viewToday() {
     const word = h.perWeek ? M.plural(s, 'неделя', 'недели', 'недель') : M.plural(s, 'день', 'дня', 'дней');
     return `<li class="item"><input type="checkbox" data-act="mark" data-id="${esc(h.id)}" aria-label="Сделано сегодня: ${esc(h.title)}"${done ? ' checked' : ''}><div class="body">
       <button class="link" data-act="openHabit" data-id="${esc(h.id)}">${esc(h.title)}</button>
-      <div class="meta"><span>${s ? `${s} ${word} подряд` : 'серия начнётся с первой отметки'}</span>${h.perWeek ? `<span>на этой неделе ${M.weekCount(byId, h, today)} из ${h.perWeek}</span>` : ''}</div>
-      <div class="dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = M.addDays(start, i); return `<i class="${M.habitDone(byId, h, d) ? 'on' : ''} ${d === today ? 'now' : ''}"></i>`; }).join('')}</div></div></li>`;
+      <div class="meta"><span>${s ? `${s} ${word} подряд` : 'серии пока нет'}</span>${h.perWeek ? `<span>за неделю ${M.weekCount(byId, h, today)} из ${h.perWeek}</span>` : ''}</div></div>
+      <div class="dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = M.addDays(start, i); return `<i class="${M.habitDone(byId, h, d) ? 'on' : ''} ${d === today ? 'now' : ''}"></i>`; }).join('')}</div></li>`;
   };
 
-  return `<section class="hero">${hero(today)}<div><div><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
-      <div><p class="count num">${n}</p><p><b>${label}</b></p></div></div>
-      <div style="align-items:center;justify-content:flex-start;gap:6px">${ring(p.percent)}<span class="small">${p.total ? `${p.done} из ${p.total}` : 'дел пока нет'}</span></div></section>
+  return `<div class="todayv"><section class="hero"><div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+      <div class="cnt"><b class="count num">${n}</b><span>${label}</span></div>
+      <div class="dayring"><span class="small">${p.total ? `${p.done} из ${p.total}` : 'дел пока нет'}</span>${ring(p.percent)}</div></section>
   <div class="grid"><div class="col">
-    <section class="card"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
+    <section class="card sec s1"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
       ${top.length ? `<ul>${top.map(topItem).join('')}</ul>` : '<p class="empty">Добавь дело или возьми задачу с доски, и здесь появится, с чего начать.</p>'}</section>
-    ${late.length ? `<section class="card"><div class="head"><h2 class="warn">Просрочено</h2><span class="num">${late.length}</span></div><ul>${late.map((t) => taskItem(t, t.repeat ? `<div class="tools"><button class="btn slim" data-act="skipOcc" data-id="${esc(t.id)}">Пропустить этот раз</button></div>` : `<div class="tools">
+    ${late2.length ? `<section class="card sec s0"><div class="head"><h2>${late2.length < late.length ? 'Ещё просрочено' : 'Просрочено'}</h2><span class="num">${late2.length}</span></div><ul>${late2.map((t) => taskItem(t, t.repeat ? `<div class="tools"><button class="btn slim" data-act="skipOcc" data-id="${esc(t.id)}">Пропустить этот раз</button></div>` : `<div class="tools">
       <button class="btn slim" data-act="toDay" data-n="0" data-id="${esc(t.id)}">На сегодня</button><button class="btn slim" data-act="toDay" data-n="1" data-id="${esc(t.id)}">На завтра</button></div>`)).join('')}</ul></section>` : ''}
-    <section class="card"><div class="head"><h2>Дела на сегодня</h2>${list.length ? `<span class="muted num">${list.filter((t) => M.isDone(byId, t, today)).length} из ${list.length}</span>` : ''}</div>
+    <section class="card sec s2"><div class="head"><h2>${list2.length < list.length ? 'Остальные дела' : 'Дела на сегодня'}</h2>${list.length ? `<span class="muted num">${list.filter((t) => M.isDone(byId, t, today)).length} из ${list.length}</span>` : ''}</div>
       ${events.length ? `<ul>${events.map((e) => calendar.eventItem(e, today)).join('')}</ul>` : ''}
-      ${list.length ? `<ul>${list.map((t) => taskItem(t)).join('')}</ul>` : events.length ? '' : '<p class="empty">На сегодня ничего не записано.</p>'}
+      ${list2.length ? `<ul>${list2.map((t) => taskItem(t)).join('')}</ul>` : events.length ? '' : `<p class="empty">${list.length ? 'Всё на сегодня уже в топ-3.' : 'На сегодня ничего не записано.'}</p>`}
       <form class="add" data-form="addToday"><input id="add-today" data-keep name="title" maxlength="300" autocomplete="off" aria-label="Новое дело" placeholder="Добавить дело"><button class="btn main" aria-label="Добавить">+</button></form>
       <label class="check"><input type="checkbox" data-act="addDaily"${ui.addDaily ? ' checked' : ''}>Повторять каждый день</label></section>
   </div><div class="col">
     ${quickCard()}
-    <section class="card"><div class="head"><h2>Привычки</h2><button class="btn slim" data-act="newHabit">+ Привычка</button></div>
+    <section class="card sec s3"><div class="head"><h2>Привычки</h2><button class="btn slim" data-act="newHabit">+ Привычка</button></div>
       ${habits.length ? `<ul>${habits.map(habitItem).join('')}</ul>` : '<p class="empty">Начни с одной маленькой привычки.</p>'}</section>
-    <section class="card"><div class="head"><h2>Главные цели</h2><a class="btn slim" style="color:inherit;text-decoration:none" href="#goals">Все цели</a></div>
+    <section class="card sec s4"><div class="head"><h2>Главные цели</h2><a class="btn slim" style="color:inherit;text-decoration:none" href="#goals">Все цели</a></div>
       ${goals.length ? goals.map((g) => { const q = M.goalProgress(byId, g, today); return `<button class="goal-line" data-act="showGoal" data-id="${esc(g.id)}">${ring(q.percent)}<span><b>${esc(g.title)}</b><br><span class="small ${q.pace === 'late' ? 'warn' : 'muted'}">${esc(paceText(q))}</span></span></button>`; }).join('')
-    : '<p class="empty">Отметь до трёх целей как главные.</p>'}</section>
+    : '<p class="empty">Отметь до трёх целей как главные.</p>'}${extras.wheelLine()}</section>
     ${extras.todayCards()}
-    ${tx.length ? `<section class="card"><div class="head"><h2>Деньги сегодня</h2><button class="btn slim" data-act="goMoney">Все</button></div><ul>${tx.map((x) => `<li class="item"><div class="body">${esc(x.title)}</div><b class="num">${x.kind === 'income' ? '+' : '−'}${money(x.amount)}</b><button class="btn slim plain" data-act="delTx" data-id="${esc(x.id)}" aria-label="Удалить запись">✕</button></li>`).join('')}</ul></section>` : ''}
-  </div></div>`;
+    ${tx.length ? `<section class="card sec s2"><div class="head"><h2>Деньги сегодня</h2><button class="btn slim" data-act="goMoney">Все</button></div><ul>${tx.map((x) => `<li class="item"><div class="body">${esc(x.title)}</div><b class="num">${x.kind === 'income' ? '+' : '−'}${money(x.amount)}</b><button class="btn slim plain" data-act="delTx" data-id="${esc(x.id)}" aria-label="Удалить запись">✕</button></li>`).join('')}</ul></section>` : ''}
+  </div></div></div>`;
 }
 
 /* ---------- Доска ---------- */
@@ -570,6 +572,17 @@ const actions = {
   skipOcc: (el) => { const t = get(el.dataset.id); const day = M.currentOcc(t, today); return save({ id: M.markId('occ', t.id, day), type: 'occ', taskId: t.id, day, done: false, skip: true }); },
   toDay: (el) => postpone(el.dataset.id, M.addDays(today, Number(el.dataset.n))),
 
+  topMore: async (el) => {
+    const x = M.topThree(byId, today).find((y) => y.task.id === el.dataset.id);
+    if (!x) return;
+    const t = x.task;
+    const late = M.isOverdue(byId, t, today);
+    const pick = await choose(t.title, '', [...(x.slot ? [['topMain', 'Сделать главным делом дня']] : []), ['topPin', x.pinned ? 'Открепить' : 'Закрепить в топ-3'], ['topSwap', 'Заменить другим делом'],
+      ...(t.repeat ? (late ? [['skipOcc', 'Пропустить этот раз']] : []) : [...(late ? [['0', 'Перенести на сегодня']] : []), ['1', 'Перенести на завтра']])]);
+    if (!pick) return;
+    const data = { id: t.id, slot: x.slot, n: pick };
+    await (actions[pick] || actions.toDay)({ dataset: data });
+  },
   topPin: (el) => {
     const pins = pinsNow();
     const slot = Number(el.dataset.slot);
