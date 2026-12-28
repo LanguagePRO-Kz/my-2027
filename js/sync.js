@@ -22,6 +22,14 @@ const toBase64 = (text) => {
 };
 const fromBase64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
 
+// Подсказка о частых ошибках копирования. Сам токен в текст не попадает.
+export function tokenHint(key) {
+  if (key.split('github_pat_').length > 2) return 'Похоже, он вставлен дважды. Очисти поле и вставь один раз.';
+  if (/[^\w]/.test(key)) return 'В нём есть лишние знаки или пробелы. Скопируй его кнопкой копирования на GitHub.';
+  if (key.length !== 93) return `Похоже, он скопирован не целиком: вставлено знаков ${key.length}, обычно их 93.`;
+  return 'По длине он верный, значит, его удалили или перевыпустили. Создай новый на GitHub.';
+}
+
 async function call(path, opt = {}) {
   let res;
   try {
@@ -31,7 +39,9 @@ async function call(path, opt = {}) {
     });
   } catch { throw Object.assign(new Error('offline'), { offline: true }); }
   if (res.status >= 500) throw Object.assign(new Error('offline'), { offline: true });
-  if (res.status === 401) throw new SyncError('GitHub не принял токен. Возможно, он истёк. Отключи синхронизацию и введи новый.');
+  if (res.status === 401) throw new SyncError(sync.connected
+    ? 'GitHub больше не принимает токен: он истёк или удалён. Отключи синхронизацию и введи новый.'
+    : `GitHub не узнал этот токен. ${tokenHint(token)}`);
   if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')) throw new SyncError('GitHub просит подождать. Попробую снова сам.');
   if (res.status === 403) throw new SyncError('У токена нет права на запись. Нужно право Contents: Read and write.');
   return res;
