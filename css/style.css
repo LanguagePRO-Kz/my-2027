@@ -236,7 +236,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } legend { padding: 0
 @media (min-width: 801px) and (max-width: 1000px) { nav a { padding: 9px 7px; font-size: 15px; } .save, nav small, .logo span { display: none; } .top { gap: 12px; } .fresh { display: none; } .state { min-width: 0; } }
 
 /* колесо баланса */
-.bwheel { position: relative; width: 100%; max-width: 460px; margin: 6px auto 12px; aspect-ratio: 420 / 340; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; } .bwheel.on { cursor: grabbing; } .bwheel svg { display: block; width: 100%; height: 100%; }
+.bwheel { position: relative; width: 100%; max-width: 500px; margin: 6px auto 12px; aspect-ratio: 460 / 340; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; } .bwheel.on { cursor: grabbing; } .bwheel svg { display: block; width: 100%; height: 100%; }
 .bwheel .net, .mini .net { fill: none; stroke: var(--line); } .bwheel .part { fill-opacity: .8; stroke: var(--card); stroke-width: 2; } .bwheel .was { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 4; }
 .bwheel .hub { fill: var(--card-2); } .bwheel text { fill: var(--text); font-size: 15px; } .bwheel .mean { font: 700 24px "PT Sans Narrow", sans-serif; }
 .knob { position: absolute; display: grid; place-items: center; width: 30px; height: 30px; border: 3px solid var(--k); border-radius: 50%; background: #fff; color: #1a2040; font-size: 15px; font-weight: 700; line-height: 1; transform: translate(-50%, -50%); touch-action: none; box-shadow: 0 1px 4px rgb(0 0 0 / .25); } .knob::after { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
@@ -332,5 +332,5 @@ input[type=radio] { width: 20px; height: 20px; accent-color: var(--accent); }
   .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .mrow { grid-template-columns: 1fr 1fr; } .mrow .wide { grid-column: 1 / -1; } .mrow .btn { order: 1; }
 }
-@media (max-width: 370px) { .hero-art { height: 44%; right: 8px; } .hero .cnt { max-width: 76px; } }
+@media (max-width: 370px) { .rates { font-size: 15px; } .rates label { gap: 5px; } .rates input { width: 46px; } .hero-art { height: 44%; right: 8px; } .hero .cnt { max-width: 76px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

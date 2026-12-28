@@ -4,7 +4,7 @@ import { byId, save, newId } from './db.js';
 
 export const THEMES = { light: ['Светлая', '#f4f6fd'], red: ['Красная', '#0b0607'], blue: ['Синяя', '#060910'], emerald: ['Изумрудная', '#050b09'] };
 export const MODULES = { water: ['Вода', 'стаканы за день'], sleep: ['Сон', 'сколько спал и среднее за неделю'], focus: ['Фокус', 'таймер на одно дело'], wheel: ['Колесо баланса', 'восемь сфер от 0 до 10, стоит в «Обзоре»'] };
-export const AREAS = ['Здоровье', 'Семья', 'Друзья', 'Дело', 'Деньги', 'Развитие', 'Отдых', 'Душа'];
+export const AREAS = ['Здоровье', 'Семья', 'Окружение', 'Дело', 'Деньги', 'Развитие', 'Отдых', 'Душа'];
 const KEY = 'my2027-focus';
 
 export function sleepMinutes(r) {
@@ -77,8 +77,8 @@ export function makeExtras(h) {
   setInterval(() => { if (on('focus')) tick(); }, 1000);
 
   /* ---------- колесо баланса ---------- */
-  // Середина (210,170). Ноль стоит на расстоянии HUB, каждая единица отодвигает край на STEP.
-  const HUB = 44; const STEP = 8.6; const W = 420; const H = 340;
+  // Середина (230,170). Ноль стоит на расстоянии HUB, каждая единица отодвигает край на STEP.
+  const HUB = 44; const STEP = 8.6; const W = 460; const H = 340;
   const WC = ['#3d5af1', '#d9488f', '#8b4fe0', '#d9701a', '#1a9a5e', '#1290ae', '#b98a0a', '#b04fc9'];
   const wheelId = () => `wheel:${now().slice(0, 7)}`;
   const angle = (i) => (i / AREAS.length) * 2 * Math.PI - Math.PI / 2;
