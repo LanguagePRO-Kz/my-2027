@@ -6,7 +6,7 @@ import { hero, climb } from './hero.js';
 import { climbYear, climbGains, climbId, percent2, WEIGHTS } from './climb.js';
 import { makeCalendar } from './calendar.js';
 import { makeMoney } from './money.js';
-import { fromMoney, yearDebt } from './finance.js';
+import { fromMoney } from './finance.js';
 import { makeExtras } from './extras.js';
 import { makeRamazan } from './ramazan.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
@@ -376,7 +376,7 @@ function viewToday() {
 
   return `<div class="todayv"><section class="hero">${hero(way.share)}<div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p><p class="dayline">${p.total ? `Сегодня ${p.done} из ${p.total}` : 'Дел на сегодня нет'}</p></div>
       <div class="cnt"><b class="count num">${n}</b><span>${label}</span></div>
-      <div class="dayring">${ring(way.share * 100, percent2(way.share))}<span class="small">${gain >= 0.00005 ? `<b class="gain">+${percent2(gain)}</b> сегодня` : 'путь за год'}</span></div>
+      <div class="dayring">${ring(way.share * 100, percent2(way.share))}<span class="small">${gain >= 0.00005 ? `<b class="gain">+${percent2(gain)}</b> сегодня` : 'весь путь'}</span></div>
       <button class="heroopen" data-act="climbInfo" aria-label="Путь к вершине ${percent2(way.share)}. Показать, из чего он складывается"></button></section>
   <div class="grid"><div class="col">
     <section class="card sec s1"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
@@ -689,7 +689,7 @@ const actions = {
     const row = (t, share, w) => `<div><div class="line"><span>${esc(t)}</span><b class="num">${percent2(share)}</b></div><i style="width:${Math.max(share * 100, 0.6)}%"></i><p class="small muted">даёт горе ${percent2(share * w)} из ${percent2(w)}</p></div>`;
     const names = { main: 'Главные цели', other: 'Остальные цели', daily: 'Ежедневные дела и привычки' };
     openDialog(`<h2 id="dlg-title">Путь к вершине: ${percent2(way.share)}</h2>
-      <p class="muted">Вершина это выполненный план года. Главные цели весят ${WEIGHTS.main}%, остальные ${WEIGHTS.other}%, ежедневные дела ${WEIGHTS.daily}%.</p>
+      <p class="muted">Вершина это выполненные цели. Рассрочка идёт в зачёт целиком, даже если платежи заканчиваются позже 2027 года. Главные цели весят ${WEIGHTS.main}%, остальные ${WEIGHTS.other}%, ежедневные дела ${WEIGHTS.daily}%.</p>
       ${way.groups.map((g) => (g.key === 'main' ? `<h3 class="wayh">${names.main}</h3><div class="bars">${g.items.map((x) => row(x.title, x.share, g.w / g.items.length)).join('')}</div>`
     : `${g.key === 'other' || way.groups.length === 1 ? '<h3 class="wayh">Остальное</h3>' : ''}<div class="bars">${row(names[g.key], g.share, g.w)}</div>`)).join('')}
       ${months.length ? `<h3 class="wayh">По месяцам</h3><div class="lines">${months.map((x) => `<div class="line"><span>${cap(fmtDate(`${x.month}-01`, { month: 'long', year: 'numeric' }))}</span><b class="num">${x.gain < 0 ? '−' : '+'}${percent2(x.gain)}</b></div>`).join('')}</div>` : ''}
@@ -722,7 +722,7 @@ const changes = {
     f('current').value = fromMoney(byId, el.value, today) ?? '';
     if (!f('unit').value) f('unit').value = '₸';
     if (!f('title').value) f('title').value = el.selectedOptions[0].textContent.replace('Деньги: ', '');
-    if (el.value.startsWith('debt:') && !f('target').value) f('target').value = yearDebt(byId, el.value.slice(5)) || '';
+    if (el.value.startsWith('debt:') && !f('target').value) f('target').value = get(el.value.slice(5))?.total || '';
   },
   toggle: (el) => toggleTask(el.dataset.id, el.dataset.day),
   mark: (el) => save({ id: M.markId('mark', el.dataset.id, today), type: 'mark', habitId: el.dataset.id, day: today, done: el.checked }),

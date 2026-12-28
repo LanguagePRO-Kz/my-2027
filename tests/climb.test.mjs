@@ -62,7 +62,6 @@ test('деньги: доход, накопления, рассрочка', () =>
     tx('i1', { amount: 500 }), tx('i2', { amount: 300 }), tx('i3', { amount: 700, date: '2027-03-01' }), tx('i4', { amount: 9999, date: '2027-04-01' }),
     tx('s', { kind: 'expense', amount: 250, potId: 'p' }), tx(F.paidId('pay', '2027-01-15'), { kind: 'expense', amount: 100, debtId: 'd', payId: 'pay', date: '2027-01-15' }));
   assert.deepEqual(['income', 'saved', 'pot:p', 'debt:d', 'pot:нет'].map((s) => F.fromMoney(db, s, T)), [800, 1250, 1250, 100, null]);
-  assert.equal(F.yearDebt(db, 'd'), 1200); // 24 платежа, в 2027 год попадают 12
   assert.equal(M.metricValue(db, { src: 'debt:d', current: 5 }, T), 100);
   assert.equal(M.metricValue(db, { src: 'debt:нет', current: 5 }, T), 5);
 });

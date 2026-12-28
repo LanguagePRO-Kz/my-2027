@@ -143,10 +143,3 @@ export function fromMoney(byId, src, today) {
   if (!x) return null;
   return kind === 'pot' ? potPeak(byId, [x], today) : (Number(x.total) || 0) - debtLeft(byId, x);
 }
-// Сколько по рассрочке выйдет до конца 2027 года: платежи после него к этой горе не относятся.
-export function yearDebt(byId, debtId) {
-  const d = live(byId, debtId);
-  if (!d) return null;
-  const paid = (Number(d.total) || 0) - debtLeft(byId, d);
-  return Math.round(paid + payments(byId, '2026-12-01', '2027-12-31').filter((p) => p.pay.debtId === debtId && !p.tx).reduce((s, p) => s + p.amount, 0));
-}
