@@ -9,6 +9,8 @@ import { makeMoney } from './money.js';
 import { fromMoney } from './finance.js';
 import { makeExtras } from './extras.js';
 import { makeRamazan } from './ramazan.js';
+import { goalPhotos, photoUrl, addPhotos, dropPhoto, startPhotos, refresh as refreshPhotos, exportPhotos, importPhotos, waiting, MAX_PHOTOS } from './photos.js';
+import { placeCards } from './layout.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -161,6 +163,7 @@ let onSubmit = null;
 function openDialog(html, submit) {
   dlg.innerHTML = `<form method="dialog" id="dlg-form">${html}</form>`;
   onSubmit = submit;
+  dlg.className = '';
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
 }
@@ -370,7 +373,7 @@ function viewToday() {
     const word = h.perWeek ? M.plural(s, 'неделя', 'недели', 'недель') : M.plural(s, 'день', 'дня', 'дней');
     return `<li class="item"><input type="checkbox" data-act="mark" data-id="${esc(h.id)}" aria-label="Сделано сегодня: ${esc(h.title)}"${done ? ' checked' : ''}><div class="body">
       <button class="link" data-act="openHabit" data-id="${esc(h.id)}">${esc(h.title)}</button>
-      <div class="meta"><span>${s ? `${s} ${word} подряд` : 'серии пока нет'}</span>${h.perWeek ? `<span>за неделю ${M.weekCount(byId, h, today)} из ${h.perWeek}</span>` : ''}</div></div>
+      ${s || h.perWeek ? `<div class="meta">${s ? `<span>${s} ${word} подряд</span>` : ''}${h.perWeek ? `<span>за неделю ${M.weekCount(byId, h, today)} из ${h.perWeek}</span>` : ''}</div>` : ''}</div>
       <div class="dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = M.addDays(start, i); return `<i class="${M.habitDone(byId, h, d) ? 'on' : ''} ${d === today ? 'now' : ''}"></i>`; }).join('')}</div></li>`;
   };
 
@@ -378,7 +381,7 @@ function viewToday() {
       <div class="cnt"><b class="count num">${n}</b><span>${label}</span></div>
       <div class="dayring">${ring(way.share * 100, percent2(way.share))}<span class="small">${gain >= 0.00005 ? `<b class="gain">+${percent2(gain)}</b> сегодня` : 'весь путь'}</span></div>
       <button class="heroopen" data-act="climbInfo" aria-label="Путь к вершине ${percent2(way.share)}. Показать, из чего он складывается"></button></section>
-  <div class="grid"><div class="col">
+  <div class="deck" id="deck">
     <section class="card sec s1"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
       ${top.length ? `<ul>${top.map(topItem).join('')}</ul>` : '<p class="empty">Добавь дело или возьми задачу с доски, и здесь появится, с чего начать.</p>'}</section>
     ${late2.length ? `<section class="card sec s0"><div class="head"><h2>${late2.length < late.length ? 'Ещё просрочено' : 'Просрочено'}</h2><span class="num">${late2.length}</span></div><ul>${late2.map((t) => taskItem(t, t.repeat ? `<div class="tools"><button class="btn slim" data-act="skipOcc" data-id="${esc(t.id)}">Пропустить этот раз</button></div>` : `<div class="tools">
@@ -388,16 +391,15 @@ function viewToday() {
       ${list2.length ? `<ul>${list2.map((t) => taskItem(t)).join('')}</ul>` : events.length ? '' : `<p class="empty">${list.length ? 'Всё на сегодня уже в топ-3.' : 'На сегодня ничего не записано.'}</p>`}
       <form class="add" data-form="addToday"><input id="add-today" data-keep name="title" maxlength="300" autocomplete="off" aria-label="Новое дело" placeholder="Добавить дело"><button class="btn main" aria-label="Добавить">+</button></form>
       <label class="check"><input type="checkbox" data-act="addDaily"${ui.addDaily ? ' checked' : ''}>Повторять каждый день</label></section>
-  </div><div class="col">
     ${quickCard()}
     <section class="card sec s3"><div class="head"><h2>Привычки</h2><button class="btn slim" data-act="newHabit">+ Привычка</button></div>
       ${habits.length ? `<ul>${habits.map(habitItem).join('')}</ul>` : '<p class="empty">Начни с одной маленькой привычки.</p>'}</section>
     <section class="card sec s4"><div class="head"><h2>Главные цели</h2><a class="btn slim" style="color:inherit;text-decoration:none" href="#goals">Все цели</a></div>
-      ${goals.length ? goals.map((g) => { const q = M.goalProgress(byId, g, today); return `<button class="goal-line" data-act="showGoal" data-id="${esc(g.id)}">${ring(q.percent)}<span><b>${esc(g.title)}</b><br><span class="small ${q.pace === 'late' ? 'warn' : 'muted'}">${esc(paceText(q))}</span></span></button>`; }).join('')
+      ${goals.length ? goals.map((g) => { const q = M.goalProgress(byId, g, today); return `<button class="goal-line" data-act="showGoal" data-id="${esc(g.id)}">${ring(q.percent)}<span><b>${esc(g.title)}</b><br><span class="small ${q.pace === 'late' ? 'warn' : 'muted'}">${esc(paceText(q))}</span></span>${goalThumb(g.id)}</button>`; }).join('')
     : '<p class="empty">Отметь до трёх целей как главные.</p>'}${extras.wheelLine()}</section>
     ${extras.todayCards()}
     ${tx.length ? `<section class="card sec s2"><div class="head"><h2>Деньги сегодня</h2><button class="btn slim" data-act="goMoney">Все</button></div><ul>${tx.map((x) => `<li class="item"><div class="body">${esc(x.title)}</div><b class="num">${x.kind === 'income' ? '+' : '−'}${money(x.amount)}</b><button class="btn slim plain" data-act="delTx" data-id="${esc(x.id)}" aria-label="Удалить запись">✕</button></li>`).join('')}</ul></section>` : ''}
-  </div></div></div>`;
+  </div></div>`;
 }
 
 /* ---------- Доска ---------- */
@@ -439,6 +441,31 @@ function metricHtml(x) {
     : `<p class="small muted">Сейчас ${fmt(x.value)}${u}</p>`}
     ${m.habitId ? '<p class="small muted">Растёт сам, когда отмечаешь привычку.</p>' : m.src ? '<p class="small muted">Считается сам из раздела «Деньги».</p>' : `<div class="row" style="margin-top:7px"><input id="m-${esc(m.id)}" data-act="metric" data-id="${esc(m.id)}" inputmode="decimal" value="${esc(m.current)}" aria-label="Сейчас: ${esc(m.title)}"><button class="btn slim" data-act="metricPlus" data-id="${esc(m.id)}">+1</button></div>`}</div>`;
 }
+const pic = (p, cls = '') => (photoUrl(p.id) ? `<img src="${photoUrl(p.id)}" alt="" decoding="sync"${cls && ` class="${cls}"`}>` : '<span class="picwait">загружается</span>');
+const goalThumb = (id) => { const p = goalPhotos(id).find((x) => photoUrl(x.id)); return p ? pic(p, 'thumb') : ''; };
+const picIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3.5 2.5L16 11l4.5 5"/></svg>';
+// Закрытая цель показывает до трёх картинок, открытая все.
+function goalPics(g, open) {
+  const list = goalPhotos(g.id);
+  const id = esc(g.id);
+  if (!list.length) return g.main || open ? `<button class="nopics" data-act="addPhoto" data-id="${id}">${picIcon}Добавить картинки</button>` : '';
+  if (!g.main && !open) return '';
+  const show = open ? list : list.slice(0, 3);
+  return `<div class="pics ${open ? 'all' : `n${show.length}`}">${show.map((p, i) => `<button data-act="viewPhoto" data-id="${esc(p.id)}" aria-label="Картинка ${i + 1} из ${list.length}: ${esc(g.title)}">${pic(p)}${!open && i === 2 && list.length > 3 ? `<b>+${list.length - 3}</b>` : ''}</button>`).join('')}${
+    open && list.length < MAX_PHOTOS ? `<button class="nopics" data-act="addPhoto" data-id="${id}">${picIcon}Добавить</button>` : ''}</div>`;
+}
+function photoDialog(id) {
+  const p = get(id);
+  const list = p ? goalPhotos(p.goalId) : [];
+  const i = list.indexOf(p);
+  if (i < 0) { dlg.close(); return; }
+  const to = (n) => esc(list[(i + n + list.length) % list.length].id);
+  openDialog(`<h2 id="dlg-title">${esc(get(p.goalId)?.title || 'Картинка')}</h2><div class="view">${pic(p)}
+    ${list.length > 1 ? `<button type="button" class="icon prev" data-act="viewPhoto" data-id="${to(-1)}" aria-label="Предыдущая">‹</button><button type="button" class="icon next" data-act="viewPhoto" data-id="${to(1)}" aria-label="Следующая">›</button>` : ''}</div>
+    <div class="foot"><button type="button" class="btn plain left" data-act="delPhoto" data-id="${esc(id)}">Удалить</button>${i ? `<button type="button" class="btn" data-act="firstPhoto" data-id="${esc(id)}">Сделать первой</button>` : ''}<button type="button" class="btn main" data-act="closeDlg">Закрыть</button></div>`, async () => true);
+  dlg.className = 'photo';
+}
+let photoGoal = null;
 function goalCard(g) {
   const q = M.goalProgress(byId, g, today);
   const open = ui.open.has(g.id);
@@ -450,10 +477,10 @@ function goalCard(g) {
   const total = g.showTotal && units.size === 1 && q.metrics.length > 1
     ? `<p><b>Общий итог: ${fmt(q.metrics.reduce((s, x) => s + x.value, 0))} ${esc([...units][0])}</b></p>` : '';
   const id = esc(g.id);
-  return `<article class="card goal ${g.main ? 'main' : ''} ${open ? 'open' : ''}" id="goal-${id}">
-    <button class="goal-top" data-act="openGoal" data-id="${id}" aria-expanded="${open}">${ring(q.percent)}<span>${g.main ? '<span class="small p-high">Главная</span>' : ''}<strong>${esc(g.title)}</strong>
+  return `<article class="card goal ${g.main ? 'main' : ''} ${open ? 'open' : ''}" id="goal-${id}">${goalPics(g, open)}
+    <div class="goal-row"><button class="goal-top" data-act="openGoal" data-id="${id}" aria-expanded="${open}">${ring(q.percent)}<span>${g.main ? '<span class="small p-high">Главная</span>' : ''}<strong>${esc(g.title)}</strong>
       <span class="small ${q.pace === 'late' ? 'warn' : q.pace === 'ok' ? 'ok' : 'muted'}">${esc(paceText(q))}</span>
-      ${!open && next ? `<br><span class="small muted">Дальше: ${esc(next.title)}</span>` : ''}</span></button>
+      ${!open && next ? `<br><span class="small muted">Дальше: ${esc(next.title)}</span>` : ''}</span></button>${open || g.main ? '' : goalPhotos(g.id).length ? `<button class="side" data-act="viewPhoto" data-id="${esc(goalPhotos(g.id)[0].id)}" aria-label="Картинки: ${esc(g.title)}">${pic(goalPhotos(g.id)[0])}${goalPhotos(g.id).length > 1 ? `<b>${goalPhotos(g.id).length}</b>` : ''}</button>` : `<button class="icon" data-act="addPhoto" data-id="${id}" aria-label="Добавить картинку: ${esc(g.title)}" title="Добавить картинку">${picIcon}</button>`}</div>
     ${open ? `<div class="inside">${g.note ? `<p style="white-space:pre-line">${esc(g.note)}</p>` : ''}
       <p class="muted">${[g.due ? `Срок ${fmtDate(g.due)}` : 'Срок не задан', q.steps.length ? `шагов осталось ${q.stepsLeft} из ${q.steps.length}` : '',
     q.overdueSteps ? `просрочено шагов: ${q.overdueSteps}` : ''].filter(Boolean).join(', ')}</p>
@@ -472,14 +499,14 @@ function viewGoals() {
   const empty = { active: 'Целей пока нет. Добавь первую или загрузи файл с целями в настройках.', done: 'Завершённых целей пока нет.', archived: 'Архив пуст.' };
   return `<div class="page-head goals-head"><h1>Цели</h1><button class="btn main" data-act="newGoal">Добавить цель</button></div>
     <div class="row" style="margin-bottom:16px">${[['active', 'Активные'], ['done', 'Завершённые'], ['archived', 'Архив']].map(([v, t]) => `<button class="btn slim" data-act="goalView" data-id="${v}" aria-pressed="${ui.goalView === v}">${t} ${by(v).length}</button>`).join('')}</div>
-    ${list.length ? `<div class="goals">${list.map(goalCard).join('')}</div>` : `<p class="empty">${empty[ui.goalView]}</p>`}`;
+    ${list.length ? [list.filter((g) => g.main), list.filter((g) => !g.main)].map((part, i) => (part.length ? `<div class="goals ${i ? '' : 'mains'}">${part.map(goalCard).join('')}</div>` : '')).join('') : `<p class="empty">${empty[ui.goalView]}</p>`}`;
 }
 
 /* ---------- Настройки ---------- */
 function syncCard() {
   if (sync.connected) {
     const at = sync.at ? new Date(sync.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'ещё не было';
-    return `<p style="margin:8px 0">Подключено к ${esc(sync.repo)}. Последняя синхронизация: ${esc(at)}.</p>
+    return `<p style="margin:8px 0">Подключено к ${esc(sync.repo)}. Последняя синхронизация: ${esc(at)}.${waiting() ? ` Картинок ждёт отправки: ${waiting()}.` : ''}</p>
       ${sync.error ? `<p class="warn" style="margin-bottom:8px">${esc(sync.error)}</p>` : sync.offline ? '<p class="muted" style="margin-bottom:8px">Нет сети. Изменения сохранены здесь и уйдут, когда появится интернет.</p>' : ''}
       <div class="row"><button class="btn main" data-act="syncNow">Синхронизировать</button><button class="btn" data-act="syncOff">Отключить на этом устройстве</button></div>`;
   }
@@ -557,7 +584,7 @@ function render() {
   // Недописанный текст не пропадает, когда экран обновляется.
   const drafts = [...main.querySelectorAll('[data-keep]')].map((x) => [x.id, x.value]);
   main.innerHTML = VIEWS[r][1]();
-  if (r === 'today') { climb(); markMorning(); }
+  if (r === 'today') { placeCards($('#deck')); climb(); markMorning(); }
   if (r === 'calendar') calendar.after();
   if (r === 'ramazan') ramazan.after();
   drafts.forEach(([id, v]) => { const x = document.getElementById(id); if (x) x.value = v; });
@@ -679,10 +706,18 @@ const actions = {
   delGoal: async (el) => {
     const { id } = el.dataset;
     if (!(await sure('Удалить цель навсегда?', 'Задачи и привычки останутся, но без цели. Вернуть цель будет нельзя.', 'Удалить'))) return;
-    const linked = [...byId.values()].filter((r) => !r.deleted && r.goalId === id && r.type !== 'metric');
+    const linked = [...byId.values()].filter((r) => !r.deleted && r.goalId === id && !['metric', 'photo'].includes(r.type));
     await save(...linked.map((r) => ({ id: r.id, goalId: null })));
-    await remove(id, ...M.goalMetrics(byId, id).map((m) => m.id));
+    await remove(id, ...M.goalMetrics(byId, id).map((m) => m.id), ...goalPhotos(id).map((p) => p.id));
   },
+  addPhoto: (el) => { photoGoal = el.dataset.id; $('#photo-file').click(); },
+  viewPhoto: (el) => photoDialog(el.dataset.id),
+  firstPhoto: async (el) => {
+    const p = get(el.dataset.id);
+    await save({ id: p.id, order: (goalPhotos(p.goalId)[0].order ?? 0) - 1 });
+    photoDialog(p.id);
+  },
+  delPhoto: async (el) => { if (await sure('Удалить картинку?', 'Она пропадёт на всех устройствах.', 'Удалить')) { dlg.close(); await dropPhoto(el.dataset.id); refreshPhotos(); } },
   climbInfo: () => {
     const way = climbYear(byId, today);
     const months = climbGains(byId, way.share, today).months.reverse();
@@ -698,9 +733,11 @@ const actions = {
   },
   metricPlus: (el) => { const m = get(el.dataset.id); return save({ id: m.id, current: Math.round((m.current + 1) * 100) / 100 }); },
 
-  export: () => {
+  export: async () => {
+    const photos = await exportPhotos();
+    const text = Object.keys(photos).length ? backup().replace(/\]\}\n$/, `],"photos":${JSON.stringify(photos)}}\n`) : backup();
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([backup()], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     a.download = `planer-copy-${today}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -808,6 +845,17 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.id === 'photo-file') {
+    const files = [...el.files];
+    const goalId = photoGoal;
+    el.value = '';
+    if (!files.length || !get(goalId)) return;
+    toast('Добавляю…');
+    const r = await addPhotos(goalId, files);
+    refreshPhotos();
+    toast(r.bad ? `Не удалось открыть: ${r.bad}. Попробуй другой файл, лучше JPG или PNG` : r.over ? `У цели может быть до ${MAX_PHOTOS} картинок, лишние не добавил` : `Добавлено: ${r.added}`);
+    return;
+  }
   if (el.id === 'file') { await importFile(el.files[0]); el.value = ''; return; }
   if (el.dataset.q !== undefined && el.dataset.k === 'kind') {
     const x = ui.quick[Number(el.dataset.q)];
@@ -899,10 +947,14 @@ document.addEventListener('dragend', () => { dragId = null; clearDrag(); if (ren
 async function importFile(file) {
   if (!file) return;
   try {
-    const records = M.readBackup(await file.text());
+    const text = await file.text();
+    const records = M.readBackup(text);
+    const gone = records.filter((r) => r.deleted && get(r.id)).length;
     const c = (type) => records.filter((r) => r.type === type && !r.deleted).length;
-    if (!(await sure('Загрузить данные?', `В файле целей: ${c('goal')}, задач: ${c('task')}, привычек: ${c('habit')}. Более новые записи на этом устройстве останутся.`, 'Загрузить'))) return;
+    if (!(await sure('Загрузить данные?', `В файле целей: ${c('goal')}, задач: ${c('task')}, привычек: ${c('habit')}.${gone ? ` Удалит записей: ${gone}.` : ''} Более новые записи на этом устройстве останутся.`, 'Загрузить'))) return;
     const n = await merge(records);
+    await importPhotos(JSON.parse(text).photos);
+    refreshPhotos();
     if (saveState.status !== 'error') toast(n ? `Загружено записей: ${n}` : 'Всё из этого файла уже есть');
   } catch (e) {
     await choose('Не получилось загрузить', e.message, [['ok', 'Понятно', 'main']]);
@@ -933,6 +985,10 @@ const checkDay = () => { const d = M.dayKey(); if (d !== today) { today = d; ren
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
 setInterval(checkDay, 30000);
+// Подложка под закреплённой шапкой нужна, только когда под неё что-то заезжает.
+const onScroll = () => document.documentElement.classList.toggle('scrolled', scrollY > 6);
+addEventListener('scroll', onScroll, { passive: true });
+onScroll();
 
 try {
   await init();
@@ -940,7 +996,11 @@ try {
   onGone(() => toast('Эту запись уже удалили на другом устройстве'));
   await ramazan.load();
   await startSync(render);
+  startPhotos(render);
   render();
+  let wide = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; placeCards($('#deck')); } });
+  document.fonts?.ready.then(() => placeCards($('#deck')));
   setInterval(renderStatus, 5000);
   startOffline();
 } catch (e) {

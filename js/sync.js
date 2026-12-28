@@ -78,6 +78,26 @@ async function download() {
   }
 }
 
+// Картинки: каждая лежит отдельным файлом и не меняется, поэтому её достаточно отправить один раз.
+let syncedHook = () => {};
+export const onSynced = (fn) => { syncedHook = fn; };
+export async function sendFile(path, b64) {
+  if (!checked) return false; // пока не убедились, что репозиторий приватный, ничего не отправляем
+  const res = await call(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message: 'Картинка', content: b64 }) });
+  return res.ok || res.status === 422; // 422: такой файл там уже есть
+}
+export async function fetchFile(path) {
+  const res = await call(`/contents/${path}`);
+  if (!res.ok) return null;
+  let file = await res.json();
+  if (!file.content) {
+    const blob = await call(`/git/blobs/${file.sha}`);
+    if (!blob.ok) return null;
+    file = await blob.json();
+  }
+  return file.content.replace(/\s/g, '');
+}
+
 async function exchange(pull) {
   if (!checked) await checkRepo();
   let changed = 0;
@@ -148,6 +168,7 @@ export function syncNow({ quiet = false, pull = true } = {}) {
       fetchFirst = false;
     } while (again && sync.connected);
     running = null;
+    if (!sync.error && !sync.offline) syncedHook();
     if (!quiet || before !== `${sync.offline}|${sync.error}|${sync.dirty}`) notify();
   })();
   return running;
