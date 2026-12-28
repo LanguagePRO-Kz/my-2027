@@ -118,3 +118,25 @@ export function instalment({ price, down = 0, months, markup = 0 }) {
   const total = Math.round(rest * (1 + markup / 100));
   return { rest, total, months: n, monthly: Math.ceil(total / n), over: total - rest, full: down + total };
 }
+
+/* ---------- показатели целей ---------- */
+// saved: всё в накоплениях, income: лучший месячный доход, pot:id копилка, debt:id выплачено по долгу или рассрочке.
+export function fromMoney(byId, src, today) {
+  const [kind, id] = [src.split(':')[0], src.slice(src.indexOf(':') + 1)];
+  if (kind === 'saved') return potsTotal(byId, today);
+  if (kind === 'income') {
+    const months = new Map();
+    ofType(byId, 'tx').filter((x) => x.kind === 'income' && isFlow(x) && x.date <= today).forEach((x) => months.set(x.date.slice(0, 7), (months.get(x.date.slice(0, 7)) || 0) + val(x)));
+    return Math.max(0, ...months.values());
+  }
+  const x = live(byId, id);
+  if (!x) return null;
+  return kind === 'pot' ? potSaved(byId, x, today) : (Number(x.total) || 0) - debtLeft(byId, x);
+}
+// Сколько по рассрочке выйдет до конца 2027 года: платежи после него к этой горе не относятся.
+export function yearDebt(byId, debtId) {
+  const d = live(byId, debtId);
+  if (!d) return null;
+  const paid = (Number(d.total) || 0) - debtLeft(byId, d);
+  return Math.round(paid + payments(byId, '2026-12-01', '2027-12-31').filter((p) => p.pay.debtId === debtId && !p.tx).reduce((s, p) => s + p.amount, 0));
+}

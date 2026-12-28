@@ -1,4 +1,5 @@
 // Разделы «Календарь» и «Обзор». Общие помощники экрана приходят из app.js.
+import { climbYear } from './climb.js';
 import * as M from './model.js';
 import { byId, save, remove, newId } from './db.js';
 import { payments } from './finance.js';
@@ -288,7 +289,7 @@ export function makeCalendar(h) {
     const day = M.dayProgress(byId, t);
     const w = M.weekProgress(byId, t, t);
     const m = M.monthProgress(byId, t, t);
-    const y = M.yearProgress(byId, t);
+    const y = { ...M.yearProgress(byId, t), percent: M.pct(climbYear(byId, t).share) };
     const top = M.topThree(byId, t)[0]?.task;
     const focus = (kind) => M.focusOf(byId, M.periodKey(kind, t)).map((f) => (f.done ? `<s>${esc(f.title)}</s>` : esc(f.title))).join(', ') || 'Не выбрано';
     const card = (title, side, p, text, main, act) => `<section class="card"><div class="head"><h2>${title}</h2><span class="muted small">${side}</span></div>

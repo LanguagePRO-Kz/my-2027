@@ -104,6 +104,7 @@ input[type=checkbox]:checked { border-color: var(--accent); background: var(--ac
 [data-theme=light] .hero-art .f0 { stop-color: #b9c6ff; } [data-theme=light] .hero-art .f1 { stop-color: #5a3cd2; } [data-theme=light] .hero-art .snow { opacity: .95; } [data-theme=light] .hero-art .r1 { fill: #1d2ea8; opacity: .28; } [data-theme=light] .hero-art .r2 { fill: #2a1f96; opacity: .6; }
 .hero-art .way, .hero-art .gone { fill: none; stroke-linejoin: round; stroke-linecap: round; } .way { stroke: #fff; stroke-opacity: .35; stroke-width: 2.5; } .gone { stroke: var(--gold); stroke-width: 4.5; }
 .lights circle { fill: #fff; opacity: .6; } .lights .past { fill: var(--gold); opacity: 1; } .hero-art .me { fill: #fff; stroke: var(--gold); stroke-width: 5; } .flag { fill: #fff; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; } .flag.on { fill: var(--gold); stroke: var(--gold); }
+.heroopen { position: absolute; inset: 0; border: 0; border-radius: inherit; background: none; } .heroopen:focus-visible { outline-offset: -4px; } .dayline { margin-top: 2px; opacity: .85; } .gain { color: var(--gold); } .wayh { margin: 18px 0 0; } .mrow .all { grid-column: 1 / -1; }
 .hero > div { position: relative; } .hero .cnt { position: absolute; left: 22px; bottom: 14px; } .hero .dayring { flex-direction: column; justify-content: center; gap: 4px; min-width: 84px; } .hero h2 { font-size: 23px; } .cnt, .dayring { display: flex; align-items: center; gap: 10px; }
 .hero .count { font: 700 54px/.95 "PT Sans Narrow", sans-serif; }
 
@@ -112,7 +113,7 @@ input[type=checkbox]:checked { border-color: var(--accent); background: var(--ac
 .ring circle { fill: none; stroke: var(--track); stroke-width: 9; }
 .ring .v { stroke: var(--accent-hi); stroke-linecap: round; transition: stroke-dashoffset .4s; }
 .ring b { position: relative; font: 700 calc(var(--s, 64px) * .28)/1 "PT Sans Narrow", sans-serif; }
-.hero .ring { --s: 84px; } .hero .ring circle:first-child { fill: rgb(0 0 0 / .2); }
+.hero .ring { --s: 92px; } .hero .ring b { font-size: 23px; } .hero .ring circle:first-child { fill: rgb(0 0 0 / .2); }
 
 /* списки дел */
 .item { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-top: 1px solid var(--line); }
@@ -295,7 +296,7 @@ input[type=radio] { width: 20px; height: 20px; accent-color: var(--accent); }
   .pair, .quad { grid-template-columns: minmax(0, 1fr); } .quad { gap: 12px; }
   .grid, .goals, .goal .inside, .board { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 16px; } h1 { font-size: 32px; }
-  .hero { height: 164px; padding: 12px 14px; gap: 10px; } .hero-art { height: 82%; right: 34px; } .hero .cnt { left: 14px; bottom: 10px; } .hero .dayring { justify-content: flex-start; min-width: 0; } .hero h2 { font-size: 18px; } .hero p, .cnt { font-size: 14px; line-height: 1.2; } .hero .ring { --s: 58px; } .hero .count { font-size: 40px; } .hero .cnt { display: grid; gap: 0; max-width: 84px; } .dayring .small { font-size: 13px; }
+  .hero { height: 164px; padding: 12px 14px; gap: 10px; } .hero-art { height: 82%; right: 34px; } .hero .cnt { left: 14px; bottom: 10px; } .hero .dayring { justify-content: flex-start; min-width: 0; } .hero h2 { font-size: 18px; } .hero p, .cnt { font-size: 14px; line-height: 1.2; } .hero .ring { --s: 66px; } .hero .ring b { font-size: 17px; } .hero .count { font-size: 40px; } .hero .cnt { display: grid; gap: 0; max-width: 84px; } .dayring .small { font-size: 13px; }
   .sec > .head { margin: -16px -16px 10px; padding-left: 16px; } .knob { width: 28px; height: 28px; } .bwheel { margin-inline: -8px; width: auto; } .rates { gap: 4px 12px; }
   .tabs { display: flex; gap: 6px; margin: 0 -12px 12px; padding: 2px 12px; overflow-x: auto; scrollbar-width: none; }
   .tcard .btn { display: inline-flex; }
@@ -317,5 +318,5 @@ input[type=radio] { width: 20px; height: 20px; accent-color: var(--accent); }
   .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .mrow { grid-template-columns: 1fr 1fr; } .mrow .wide { grid-column: 1 / -1; } .mrow .btn { order: 1; }
 }
-@media (max-width: 370px) { .hero-art { height: 58%; right: 8px; } .hero .cnt { max-width: 76px; } }
+@media (max-width: 370px) { .hero-art { height: 44%; right: 8px; } .hero .cnt { max-width: 76px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

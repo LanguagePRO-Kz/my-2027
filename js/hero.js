@@ -1,4 +1,4 @@
-// Гора и тропа к вершине. Насколько выполнен день, настолько пройдена тропа: 100% это флаг наверху.
+// Гора и тропа к вершине. Пройденная часть тропы это общий процент года: 100% это флаг наверху.
 const ridge = (seed, base, amp) => {
   let d = 'M-2400 330';
   for (let x = -2400; x <= 2400; x += 12) {
@@ -24,8 +24,8 @@ let shown = 0; // где путник сейчас на экране, от 0 д�
 let goal = 0;
 let frame = 0;
 
-export function hero(percent) {
-  goal = percent / 100;
+export function hero(share) {
+  goal = share;
   return `<svg class="hero-art" viewBox="395 14 565 286" aria-hidden="true">
 <defs><linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="f0"/><stop offset="1" class="f1"/></linearGradient></defs>
 <path class="r1" d="${BACK}"/>

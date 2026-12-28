@@ -3,8 +3,10 @@ import * as M from './model.js';
 import { byId, init, save, remove, merge, backup, saveState, onChange, onGone, newId } from './db.js';
 import { parseLines, parseLine } from './parse.js';
 import { hero, climb } from './hero.js';
+import { climbYear, climbGains, climbId, percent2, WEIGHTS } from './climb.js';
 import { makeCalendar } from './calendar.js';
 import { makeMoney } from './money.js';
+import { fromMoney, yearDebt } from './finance.js';
 import { makeExtras } from './extras.js';
 import { makeRamazan } from './ramazan.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
@@ -44,10 +46,10 @@ const goalOptions = (value) => {
   if (cur && !list.includes(cur)) list.push(cur);
   return options([['', 'Без цели'], ...list.map((g) => [g.id, g.title])], value);
 };
-const ring = (p) => {
+const ring = (p, text = `${p}%`) => {
   const c = 2 * Math.PI * 44;
   return `<span class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/>${
-    p ? `<circle class="v" cx="50" cy="50" r="44" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/>` : ''}</svg><b class="num">${p}%</b></span>`;
+    p ? `<circle class="v" cx="50" cy="50" r="44" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/>` : ''}</svg><b class="num">${text}</b></span>`;
 };
 
 let toastTimer;
@@ -237,9 +239,13 @@ const metricRow = (m = {}) => `<div class="mrow" data-metric="${esc(m.id || newI
   <label class="f wide">Название<input data-k="title" value="${esc(m.title)}" placeholder="Например, подписчики"></label>
   <button type="button" class="btn slim plain" data-act="dropRow">Убрать</button>
   <label class="f">Было<input data-k="start" inputmode="decimal" value="${esc(m.start ?? 0)}"></label>
-  <label class="f">Сейчас<input data-k="current" inputmode="decimal" ${m.habitId ? 'disabled title="Считается по отметкам привычки"' : ''} value="${esc(m.id ? M.metricValue(byId, m) : '')}"></label>
+  <label class="f">Сейчас<input data-k="current" inputmode="decimal" ${m.habitId || m.src ? 'disabled title="Считается сам"' : ''} value="${esc(m.id ? M.metricValue(byId, m) : '')}"></label>
   <label class="f">Цель<input data-k="target" inputmode="decimal" value="${esc(m.target)}" placeholder="нет"></label>
-  <label class="f">Единица<input data-k="unit" value="${esc(m.unit)}" placeholder="кг"></label></div>`;
+  <label class="f">Единица<input data-k="unit" value="${esc(m.unit)}" placeholder="кг"></label>
+  ${m.habitId ? '' : `<label class="f all">Откуда брать «Сейчас»<select data-k="src" data-act="metricSrc">${options(moneySources(), m.src || '')}</select></label>`}</div>`;
+const moneySources = () => [['', 'Вписываю сам'], ['income', 'Деньги: лучший доход за месяц'], ['saved', 'Деньги: всего в накоплениях'],
+  ...M.ofType(byId, 'pot').map((x) => [`pot:${x.id}`, `Накопление: ${x.title}`]),
+  ...M.ofType(byId, 'debt').filter((x) => x.dir !== 'lent').map((x) => [`debt:${x.id}`, `Выплачено: ${x.title}`])];
 
 function goalDialog(g, isNew) {
   const metrics = isNew ? [] : M.goalMetrics(byId, g.id);
@@ -267,15 +273,15 @@ function goalDialog(g, isNew) {
     const due = f.get('due') || null;
     if (startDate && due && startDate >= due) { toast('Срок должен быть позже начала'); return false; }
     const rows = [...dlg.querySelectorAll('[data-metric]')].map((r, i) => {
-      const v = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
+      const v = (k) => r.querySelector(`[data-k=${k}]`)?.value.trim() || '';
       const old = get(r.dataset.metric);
       const start = num(v('start')) ?? 0;
       return { id: r.dataset.metric, type: 'metric', goalId: g.id, order: i, title: v('title') || 'Показатель', unit: v('unit'), start,
-        current: old?.habitId ? old.current : num(v('current')) ?? start, target: num(v('target')), rawTarget: v('target') };
+        src: v('src') || null, current: old?.habitId ? old.current : num(v('current')) ?? start, target: num(v('target')), rawTarget: v('target') };
     });
     if (rows.some((r) => r.rawTarget && r.target === null)) { toast('В поле «Цель» нужно число'); return false; }
     rows.forEach((r) => delete r.rawTarget);
-    const same = (r) => { const o = get(r.id); return o && Object.keys(r).every((k) => o[k] === r[k]); };
+    const same = (r) => { const o = get(r.id); return o && Object.keys(r).every((k) => (o[k] ?? null) === (r[k] ?? null)); };
     const steps = isNew ? parseLines(f.get('steps') || '', today).map((x, i) => freshTask({
       title: x.title, due: x.due || null, time: x.time || null, goalId: g.id, status: 'idea', order: Date.now() + i })) : [];
     await save({ ...(isNew ? g : {}), id: g.id, title, note: f.get('note').trim(), startDate, due, main: isMain },
@@ -332,6 +338,8 @@ let quickText = '';
 
 function viewToday() {
   const p = M.dayProgress(byId, today);
+  const way = climbYear(byId, today);
+  const gain = climbGains(byId, way.share, today).today;
   const top = M.topThree(byId, today);
   const late = M.overdueTasks(byId, today);
   const list = M.todayTasks(byId, today);
@@ -366,9 +374,10 @@ function viewToday() {
       <div class="dots" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = M.addDays(start, i); return `<i class="${M.habitDone(byId, h, d) ? 'on' : ''} ${d === today ? 'now' : ''}"></i>`; }).join('')}</div></li>`;
   };
 
-  return `<div class="todayv"><section class="hero">${hero(p.percent)}<div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+  return `<div class="todayv"><section class="hero">${hero(way.share)}<div class="hi"><h2>${hi}</h2><p>${cap(fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' }))}</p><p class="dayline">${p.total ? `Сегодня ${p.done} из ${p.total}` : 'Дел на сегодня нет'}</p></div>
       <div class="cnt"><b class="count num">${n}</b><span>${label}</span></div>
-      <div class="dayring">${ring(p.percent)}<span class="small">${p.total ? `${p.done} из ${p.total}` : 'дел пока нет'}</span></div></section>
+      <div class="dayring">${ring(way.share * 100, percent2(way.share))}<span class="small">${gain >= 0.00005 ? `<b class="gain">+${percent2(gain)}</b> сегодня` : 'путь за год'}</span></div>
+      <button class="heroopen" data-act="climbInfo" aria-label="Путь к вершине ${percent2(way.share)}. Показать, из чего он складывается"></button></section>
   <div class="grid"><div class="col">
     <section class="card sec s1"><div class="head"><h2>Топ-3 на сегодня</h2><span class="muted small">подбирает планер</span></div>
       ${top.length ? `<ul>${top.map(topItem).join('')}</ul>` : '<p class="empty">Добавь дело или возьми задачу с доски, и здесь появится, с чего начать.</p>'}</section>
@@ -428,7 +437,7 @@ function metricHtml(x) {
     ${x.counted ? `<div class="bar"><i style="width:${x.share * 100}%"></i></div><p class="small muted">Было ${fmt(m.start)}, сейчас ${fmt(x.value)}, цель ${fmt(m.target)}${u}. ${
     x.left ? `Осталось ${fmt(x.left)}${u}${x.perMonth ? `, это ${fmt(x.perMonth >= 100 ? Math.ceil(x.perMonth) : Math.ceil(x.perMonth * 10) / 10)}${u} в месяц` : ''}.` : 'Готово.'}</p>`
     : `<p class="small muted">Сейчас ${fmt(x.value)}${u}</p>`}
-    ${m.habitId ? '<p class="small muted">Растёт сам, когда отмечаешь привычку.</p>' : `<div class="row" style="margin-top:7px"><input id="m-${esc(m.id)}" data-act="metric" data-id="${esc(m.id)}" inputmode="decimal" value="${esc(m.current)}" aria-label="Сейчас: ${esc(m.title)}"><button class="btn slim" data-act="metricPlus" data-id="${esc(m.id)}">+1</button></div>`}</div>`;
+    ${m.habitId ? '<p class="small muted">Растёт сам, когда отмечаешь привычку.</p>' : m.src ? '<p class="small muted">Считается сам из раздела «Деньги».</p>' : `<div class="row" style="margin-top:7px"><input id="m-${esc(m.id)}" data-act="metric" data-id="${esc(m.id)}" inputmode="decimal" value="${esc(m.current)}" aria-label="Сейчас: ${esc(m.title)}"><button class="btn slim" data-act="metricPlus" data-id="${esc(m.id)}">+1</button></div>`}</div>`;
 }
 function goalCard(g) {
   const q = M.goalProgress(byId, g, today);
@@ -527,6 +536,11 @@ function renderStatus() {
     : `обновлено в ${new Date(sync.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
   $('#refresh').classList.toggle('spin', sync.busy);
 }
+// Запоминаем высоту на утро, чтобы показать прибавку за день и за месяц. До первой сверки с GitHub не пишем: данные могли ещё не прийти.
+function markMorning() {
+  if (get(climbId(today)) || (sync.connected && !sync.at) || !M.ofType(byId, 'goal').length) return;
+  save({ id: climbId(today), type: 'climb', day: today, p: climbYear(byId, today).share });
+}
 let renderLater = false;
 let dragId = null;
 function render() {
@@ -543,7 +557,7 @@ function render() {
   // Недописанный текст не пропадает, когда экран обновляется.
   const drafts = [...main.querySelectorAll('[data-keep]')].map((x) => [x.id, x.value]);
   main.innerHTML = VIEWS[r][1]();
-  if (r === 'today') climb();
+  if (r === 'today') { climb(); markMorning(); }
   if (r === 'calendar') calendar.after();
   if (r === 'ramazan') ramazan.after();
   drafts.forEach(([id, v]) => { const x = document.getElementById(id); if (x) x.value = v; });
@@ -669,6 +683,19 @@ const actions = {
     await save(...linked.map((r) => ({ id: r.id, goalId: null })));
     await remove(id, ...M.goalMetrics(byId, id).map((m) => m.id));
   },
+  climbInfo: () => {
+    const way = climbYear(byId, today);
+    const months = climbGains(byId, way.share, today).months.reverse();
+    const row = (t, share, w) => `<div><div class="line"><span>${esc(t)}</span><b class="num">${percent2(share)}</b></div><i style="width:${Math.max(share * 100, 0.6)}%"></i><p class="small muted">даёт горе ${percent2(share * w)} из ${percent2(w)}</p></div>`;
+    const names = { main: 'Главные цели', other: 'Остальные цели', daily: 'Ежедневные дела и привычки' };
+    openDialog(`<h2 id="dlg-title">Путь к вершине: ${percent2(way.share)}</h2>
+      <p class="muted">Вершина это выполненный план года. Главные цели весят ${WEIGHTS.main}%, остальные ${WEIGHTS.other}%, ежедневные дела ${WEIGHTS.daily}%.</p>
+      ${way.groups.map((g) => (g.key === 'main' ? `<h3 class="wayh">${names.main}</h3><div class="bars">${g.items.map((x) => row(x.title, x.share, g.w / g.items.length)).join('')}</div>`
+    : `${g.key === 'other' || way.groups.length === 1 ? '<h3 class="wayh">Остальное</h3>' : ''}<div class="bars">${row(names[g.key], g.share, g.w)}</div>`)).join('')}
+      ${months.length ? `<h3 class="wayh">По месяцам</h3><div class="lines">${months.map((x) => `<div class="line"><span>${cap(fmtDate(`${x.month}-01`, { month: 'long', year: 'numeric' }))}</span><b class="num">${x.gain < 0 ? '−' : '+'}${percent2(x.gain)}</b></div>`).join('')}</div>` : ''}
+      <p class="small muted" style="margin-top:14px">Гора растёт, когда закрываешь шаги целей и пункты их чек-листов, когда меняются показатели и когда отмечаешь дела дня. Важный шаг считается за два. Новый шаг может немного опустить процент: работы стало больше.</p>
+      <div class="foot"><button type="button" class="btn main" data-act="closeDlg">Понятно</button></div>`, async () => true);
+  },
   metricPlus: (el) => { const m = get(el.dataset.id); return save({ id: m.id, current: Math.round((m.current + 1) * 100) / 100 }); },
 
   export: () => {
@@ -687,6 +714,16 @@ const actions = {
 
 // Галочки и поля: срабатывают на change, а не на click.
 const changes = {
+  metricSrc: (el) => {
+    const row = el.closest('[data-metric]');
+    const f = (k) => row.querySelector(`[data-k=${k}]`);
+    f('current').disabled = !!el.value;
+    if (!el.value) return;
+    f('current').value = fromMoney(byId, el.value, today) ?? '';
+    if (!f('unit').value) f('unit').value = '₸';
+    if (!f('title').value) f('title').value = el.selectedOptions[0].textContent.replace('Деньги: ', '');
+    if (el.value.startsWith('debt:') && !f('target').value) f('target').value = yearDebt(byId, el.value.slice(5)) || '';
+  },
   toggle: (el) => toggleTask(el.dataset.id, el.dataset.day),
   mark: (el) => save({ id: M.markId('mark', el.dataset.id, today), type: 'mark', habitId: el.dataset.id, day: today, done: el.checked }),
   addDaily: (el) => { ui.addDaily = el.checked; },

@@ -1,4 +1,5 @@
 // Чистые расчёты: даты, проценты, приоритеты, серии. Без экрана и без хранилища.
+import { fromMoney } from './finance.js';
 
 export const COLUMNS = [
   { id: 'idea', title: 'Идеи' },
@@ -190,7 +191,9 @@ export function goalTasks(byId, goalId) {
 export function goalMetrics(byId, goalId) {
   return ofType(byId, 'metric').filter((m) => m.goalId === goalId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
-export function metricValue(byId, m) {
+export function metricValue(byId, m, today = dayKey()) {
+  // Показатель может сам брать цифру из раздела «Деньги».
+  if (m.src) return fromMoney(byId, m.src, today) ?? m.current;
   if (!m.habitId) return m.current;
   // Счётчик растёт сам от отметок привычки.
   return m.start + ofType(byId, 'mark').filter((r) => r.habitId === m.habitId && r.done).length;
@@ -198,7 +201,7 @@ export function metricValue(byId, m) {
 const hasTarget = (m) => m.target !== null && m.target !== undefined && m.target !== m.start;
 
 export function metricProgress(byId, m, goal, today) {
-  const value = metricValue(byId, m);
+  const value = metricValue(byId, m, today);
   if (!hasTarget(m)) return { value, counted: false };
   const span = m.target - m.start;
   const share = clamp01((value - m.start) / span);
@@ -214,6 +217,13 @@ export function metricProgress(byId, m, goal, today) {
   return { value, counted: true, share, left, expected, perMonth };
 }
 
+// Важный шаг весит вдвое. Разбитый на подзадачи шаг растёт с каждой галочкой, последняя доля даётся за сам шаг.
+const stepWeight = (t) => (t.priority === 'high' ? 2 : 1);
+const stepShare = (t) => {
+  const ch = t.checklist || [];
+  return t.status === 'done' ? 1 : ch.filter((c) => c.done).length / (ch.length + 1);
+};
+
 export function goalProgress(byId, goal, today) {
   // Ежедневные задачи не заканчиваются, поэтому в процент цели не входят.
   const steps = goalTasks(byId, goal.id).filter((t) => !t.repeat);
@@ -224,8 +234,9 @@ export function goalProgress(byId, goal, today) {
   const parts = [];
   const plan = [];
   if (steps.length) {
-    parts.push(doneSteps / steps.length);
-    plan.push(steps.filter((t) => t.due && t.due < today).length / steps.length);
+    const all = steps.reduce((s, t) => s + stepWeight(t), 0);
+    parts.push(steps.reduce((s, t) => s + stepWeight(t) * stepShare(t), 0) / all);
+    plan.push(steps.filter((t) => t.due && t.due < today).reduce((s, t) => s + stepWeight(t), 0) / all);
   }
   if (counted.length) {
     const avg = (f) => counted.reduce((s, m) => s + f(m), 0) / counted.length;
@@ -420,9 +431,8 @@ export const monthProgress = (byId, day, today) => periodProgress(byId, monthSta
 // Год это среднее по целям. Завершённая тобой цель считается за 100%.
 export function yearProgress(byId, today) {
   const goals = ofType(byId, 'goal').filter((g) => g.status !== 'archived');
-  const share = goals.reduce((s, g) => s + (g.status === 'done' ? 1 : goalProgress(byId, g, today).share), 0) / (goals.length || 1);
   const passed = Math.min(365, Math.max(0, daysBetween('2027-01-01', today) + 1));
-  return { goals: goals.length, done: goals.filter((g) => g.status === 'done').length, percent: goals.length ? pct(share) : 0, passed: Math.round((passed / 365) * 100) };
+  return { goals: goals.length, done: goals.filter((g) => g.status === 'done').length, passed: Math.round((passed / 365) * 100) };
 }
 
 export function lateGoals(byId, today) {

@@ -1,6 +1,7 @@
 // Что видит ассистент и что он может предложить. Без экрана и без сети: всё проверяется тестами.
 import * as M from './model.js';
 import * as F from './finance.js';
+import { climbYear, percent2 } from './climb.js';
 
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && M.dayKey(M.toDate(v)) === v;
 const isTime = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -18,8 +19,10 @@ export function snapshot(byId, today) {
     const q = M.goalProgress(byId, g, today);
     const next = q.steps.filter((s) => s.status !== 'done');
     return [`[${g.id}] ${one(g.title)}${g.main ? ', главная' : ''}, ${g.status === 'done' ? 'завершена' : `${q.percent}%`}${q.pace === 'late' ? `, отстаёт на ${q.behind} п.п.` : ''}${g.due ? `, срок ${g.due}` : ''}, шагов сделано ${q.doneSteps} из ${q.steps.length}${next.length ? '' : ', открытых шагов нет'}${note(g)}`,
-      ...q.metrics.map(({ metric: m }) => `  показатель [${m.id}] ${one(m.title)}: ${M.metricValue(byId, m)}${m.target != null ? ` из ${m.target}` : ''} ${one(m.unit, 40)}${m.habitId ? ' (считается сам по привычке)' : ''}`)];
+      ...q.metrics.map(({ metric: m }) => `  показатель [${m.id}] ${one(m.title)}: ${M.metricValue(byId, m)}${m.target != null ? ` из ${m.target}` : ''} ${one(m.unit, 40)}${m.habitId ? ' (считается сам по привычке)' : m.src ? ' (считается сам из денег)' : ''}`)];
   }));
+
+  add('Подъём к вершине года', [`Пройдено ${percent2(climbYear(byId, today).share)}. Вес: главные цели 75%, остальные цели 15%, ежедневные дела 10%`]);
 
   const tasks = M.activeTasks(byId);
   const line = (t) => `[${t.id}] ${one(t.title)}, ${t.due ? `срок ${t.due}` : 'без срока'}${at(t)}, ${M.PRIORITIES[t.priority]}, колонка ${t.status}${M.isOverdue(byId, t, today) ? ', ПРОСРОЧЕНО' : ''}${t.repeat && M.isDone(byId, t, today) ? ', текущий раз сделан' : ''}${t.moves ? `, перенесено ${t.moves} раз` : ''}${goalOf(t)}${(t.checklist || []).length ? `, чек-лист ${t.checklist.filter((c) => c.done).length}/${t.checklist.length}` : ''}${note(t)}`;
@@ -248,7 +251,7 @@ export function plan(byId, actions, today, newId) {
     const next = { id: x.id };
     Object.keys(v).forEach((k) => { if (!map[k]) bad(`Изменение ${i + 1}: у записи «${NAMES[x.type]}» нельзя менять ${k}`); next[map[k]] = v[k]; });
     if (Object.keys(next).length === 1) bad(`Изменение ${i + 1}: нечего менять`);
-    if (x.type === 'metric' && x.habitId) bad(`Изменение ${i + 1}: этот показатель считается сам по привычке`);
+    if (x.type === 'metric' && (x.habitId || x.src)) bad(`Изменение ${i + 1}: этот показатель считается сам`);
     if ((x.type === 'event' || x.type === 'tx') && next.date === null) bad(`Изменение ${i + 1}: здесь нужна дата`);
     if (x.type === 'tx' && next.amount && (x.payId || x.debtId || x.potId)) bad(`Изменение ${i + 1}: сумму платежа или долга пользователь правит сам в «Деньгах»`);
     if (x.type === 'task') {
