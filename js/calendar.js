@@ -1,6 +1,7 @@
 // Разделы «Календарь» и «Обзор». Общие помощники экрана приходят из app.js.
 import * as M from './model.js';
 import { byId, save, remove, newId } from './db.js';
+import { payments } from './finance.js';
 
 export function makeCalendar(h) {
   const { esc, ring, fmtDate, get, options, goalOptions, openDialog, foot, choose, sure, toast, days } = h;
@@ -10,6 +11,8 @@ export function makeCalendar(h) {
   const now = () => h.today();
   const at = () => cal.day || now();
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const unpaid = (d) => payments(byId, d, d).filter((p) => !p.tx);
+  const sum = (n) => `${h.fmt(n)} ₸`;
   const long = (d) => cap(fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }));
 
   /* ---------- события ---------- */
@@ -64,6 +67,7 @@ export function makeCalendar(h) {
   function dayItems(day) {
     const items = [
       ...M.goalsDue(byId, day).map((g) => ({ t: '', html: `<li class="item"><i class="pin goalpin" aria-hidden="true"></i><div class="body"><button class="link" data-act="showGoal" data-id="${esc(g.id)}">${esc(g.title)}</button><div class="meta"><span>срок цели</span></div></div></li>` })),
+      ...unpaid(day).map((p) => ({ t: '', html: `<li class="item"><i class="pin" aria-hidden="true"></i><div class="body"><button class="link" data-act="goMoney">${esc(p.pay.title)}</button><div class="meta"><span>${p.pay.kind === 'income' ? 'придёт' : 'платёж'} ${sum(p.amount)}</span></div></div></li>` })),
       ...M.eventsOn(byId, day).map((e) => ({ t: e.time || '', html: eventItem(e, day) })),
       ...M.tasksOn(byId, day).map((t) => ({ t: t.time || '99', html: h.taskItem(t, !t.repeat && t.status !== 'done' ? `<div class="tools mob"><button class="btn slim" data-act="reschedule" data-id="${esc(t.id)}">Перенести</button></div>` : '', false, day) })),
     ];
@@ -81,6 +85,7 @@ export function makeCalendar(h) {
   function allDay(d) {
     const items = [
       ...M.goalsDue(byId, d).map((g) => `<div class="tchip g"><button data-act="showGoal" data-id="${esc(g.id)}">${esc(g.title)}</button></div>`),
+      ...unpaid(d).map((p) => `<div class="tchip p"><button data-act="goMoney">${esc(p.pay.title)}, ${sum(p.amount)}</button></div>`),
       ...M.eventsOn(byId, d).filter((e) => !e.time).map((e) => `<div class="tchip e"${e.repeat ? '' : ` draggable="true" data-event="${esc(e.id)}"`}><button data-act="openEvent" data-id="${esc(e.id)}" data-day="${d}">${esc(e.title)}</button></div>`),
       ...M.tasksOn(byId, d).filter((t) => !t.time).map((t) => `<div class="tchip t ${M.isDoneOn(byId, t, d) ? 'done' : ''}"${t.repeat ? '' : ` draggable="true" data-task="${esc(t.id)}"`}>${tick(t, d)}<button data-act="openTask" data-id="${esc(t.id)}">${esc(t.title)}</button></div>`),
     ];
@@ -237,7 +242,7 @@ export function makeCalendar(h) {
     const n = Math.ceil((M.daysBetween(from, last) + 1) / 7) * 7;
     const cell = (d) => {
       const tasks = M.tasksOn(byId, d);
-      const all = [...M.goalsDue(byId, d).map((x) => ['g', x.title]), ...M.eventsOn(byId, d).map((x) => ['e', `${x.time ? `${x.time} ` : ''}${x.title}`]),
+      const all = [...M.goalsDue(byId, d).map((x) => ['g', x.title]), ...unpaid(d).map((p) => ['e', p.pay.title]), ...M.eventsOn(byId, d).map((x) => ['e', `${x.time ? `${x.time} ` : ''}${x.title}`]),
         ...tasks.map((t) => [M.isDoneOn(byId, t, d) ? 'x' : 't', t.title, t])];
       return `<div class="cell ${d < first || d > last ? 'out' : ''} ${d === now() ? 'today' : ''} ${d === at() ? 'sel' : ''}" data-day="${d}">
         <button data-act="pickDay" data-day="${d}" aria-label="${long(d)}, записей: ${all.length}" aria-pressed="${d === at()}"><b class="num">${Number(d.slice(8))}</b></button>
@@ -292,7 +297,14 @@ export function makeCalendar(h) {
     const first = M.rankTasks(byId, t).slice(0, 5);
     const late = M.lateGoals(byId, t);
     const soon = M.deadlines(byId, t, 14);
-    const row = { goal: ['showGoal', 'срок цели'], event: ['openEvent', 'событие'], task: ['openTask', ''] };
+    // Платежи из раздела «Деньги» встают в те же дни.
+    payments(byId, t, M.addDays(t, 13)).filter((p) => !p.tx).forEach((p) => {
+      let d = soon.find((x) => x.day === p.day);
+      if (!d) { d = { day: p.day, items: [] }; soon.push(d); }
+      d.items.push({ kind: 'pay', x: { id: p.pay.id, title: `${p.pay.title}, ${sum(p.amount)}` } });
+    });
+    soon.sort((a, b) => a.day.localeCompare(b.day));
+    const row = { goal: ['showGoal', 'срок цели'], event: ['openEvent', 'событие'], task: ['openTask', ''], pay: ['goMoney', 'платёж'] };
     return `<div class="page-head"><h1>Обзор</h1></div>${summaryCard()}
       <div class="quad">${card('Сегодня', fmtDate(t), day.percent, day.total ? `${day.done} из ${day.total}` : 'Дел нет', top ? esc(top.title) : 'Не выбрано', 'data-act="go" data-id="today"')}
         ${card('Неделя', `прошло ${w.passed}%`, w.percent, w.total ? `${w.done} из ${w.total}` : 'Дел нет', focus('w'), 'data-act="goCal" data-id="week"')}
@@ -300,7 +312,7 @@ export function makeCalendar(h) {
         ${card('2027', t < '2027-01-01' ? `через ${days(M.daysBetween(t, '2027-01-01'))}` : `прошло ${y.passed}%`, y.percent, y.goals ? `Целей ${y.goals}, завершено ${y.done}` : 'Целей нет', M.sortGoals(M.ofType(byId, 'goal').filter((g) => g.main && g.status === 'active')).map((g) => esc(g.title)).join(', ') || 'Не выбрано', 'data-act="go" data-id="goals"')}</div>
       <div class="grid" style="margin-top:16px"><div class="col"><section class="card"><div class="head"><h2>Сделай сначала</h2><span class="muted small">по порядку</span></div>
         ${first.length ? `<ul>${first.map((x) => h.taskItem(x, `<p class="small muted">${esc(M.whyTop(byId, x, t))}</p>`, true)).join('')}</ul>` : '<p class="empty">Срочного нет. Возьми задачу из «Идей» на доске.</p>'}</section>
-        ${late.length ? `<section class="card"><div class="head"><h2 class="warn">Цели отстают</h2></div>${late.map(({ goal, q }) => { const next = q.steps.find((s) => s.status !== 'done'); return `<button class="goal-line" data-act="showGoal" data-id="${esc(goal.id)}">${ring(q.percent)}<span><b>${esc(goal.title)}</b><br><span class="small muted">${next ? `дальше: ${esc(next.title)}` : 'обнови показатель'}</span></span></button>`; }).join('')}</section>` : ''}</div>
+        ${late.length ? `<section class="card"><div class="head"><h2 class="warn">Цели отстают</h2></div>${late.map(({ goal, q }) => { const next = q.steps.find((s) => s.status !== 'done'); return `<button class="goal-line" data-act="showGoal" data-id="${esc(goal.id)}">${ring(q.percent)}<span><b>${esc(goal.title)}</b><br><span class="small muted">${next ? `дальше: ${esc(next.title)}` : 'обнови показатель'}</span></span></button>`; }).join('')}</section>` : ''}${h.wheelCard()}</div>
       <section class="card"><div class="head"><h2>Ближайшие 14 дней</h2></div>${soon.length ? soon.map(({ day: d, items }) => `<div class="soon"><b class="${d === t ? 'warn' : ''}">${d === t ? 'Сегодня' : cap(fmtDate(d, { weekday: 'short', day: 'numeric', month: 'long' }))}</b><ul>${items.map(({ kind, x }) => `<li><button class="link" data-act="${row[kind][0]}" data-id="${esc(x.id)}" data-day="${d}">${x.time ? `<span class="num">${esc(x.time)}</span> ` : ''}${esc(x.title)}${row[kind][1] ? ` <span class="muted small">${row[kind][1]}</span>` : ''}</button></li>`).join('')}</ul></div>`).join('') : '<p class="empty">Дедлайнов нет.</p>'}</section></div>`;
   }
 

@@ -4,6 +4,8 @@ import { byId, init, save, remove, merge, backup, saveState, onChange, onGone, n
 import { parseLines, parseLine } from './parse.js';
 import { hero } from './hero.js';
 import { makeCalendar } from './calendar.js';
+import { makeMoney } from './money.js';
+import { makeExtras } from './extras.js';
 import { sync, startSync, connect, disconnect, syncNow } from './sync.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -380,7 +382,8 @@ function viewToday() {
     <section class="card"><div class="head"><h2>Главные цели</h2><a class="btn slim" style="color:inherit;text-decoration:none" href="#goals">Все цели</a></div>
       ${goals.length ? goals.map((g) => { const q = M.goalProgress(byId, g, today); return `<button class="goal-line" data-act="showGoal" data-id="${esc(g.id)}">${ring(q.percent)}<span><b>${esc(g.title)}</b><br><span class="small ${q.pace === 'late' ? 'warn' : 'muted'}">${esc(paceText(q))}</span></span></button>`; }).join('')
     : '<p class="empty">Отметь до трёх целей как главные.</p>'}</section>
-    ${tx.length ? `<section class="card"><div class="head"><h2>Деньги сегодня</h2></div><ul>${tx.map((x) => `<li class="item"><div class="body">${esc(x.title)}</div><b class="num">${x.kind === 'income' ? '+' : '−'}${money(x.amount)}</b><button class="btn slim plain" data-act="delTx" data-id="${esc(x.id)}" aria-label="Удалить запись">✕</button></li>`).join('')}</ul></section>` : ''}
+    ${extras.todayCards()}
+    ${tx.length ? `<section class="card"><div class="head"><h2>Деньги сегодня</h2><button class="btn slim" data-act="goMoney">Все</button></div><ul>${tx.map((x) => `<li class="item"><div class="body">${esc(x.title)}</div><b class="num">${x.kind === 'income' ? '+' : '−'}${money(x.amount)}</b><button class="btn slim plain" data-act="delTx" data-id="${esc(x.id)}" aria-label="Удалить запись">✕</button></li>`).join('')}</ul></section>` : ''}
   </div></div>`;
 }
 
@@ -475,7 +478,7 @@ function syncCard() {
 }
 function viewSettings() {
   const n = [...byId.values()].filter((r) => !r.deleted).length;
-  return `<div class="page-head"><h1>Настройки</h1></div><div class="col" style="max-width:680px">
+  return `<div class="page-head"><h1>Настройки</h1></div><div class="col" style="max-width:680px">${extras.settingsCards()}
     <section class="card"><h2>Копия данных</h2><p style="margin:8px 0 14px">Всё хранится на этом устройстве, записей: ${fmt(n)}. Скачай копию, чтобы не потерять данные. При загрузке записи объединяются: остаётся та, что изменена позже.</p>
       <div class="row"><button class="btn main" data-act="export">Скачать копию</button><button class="btn" data-act="import">Загрузить из файла</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden></section>
@@ -487,18 +490,22 @@ const ICONS = {
   today: '<path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
   board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  money: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3M4 7.5V17a2.5 2.5 0 0 0 2.5 2.5H20V8H6"/><circle cx="16" cy="13.7" r="1.2"/>',
   overview: '<path d="M4 20V11M10 20V4M16 20v-7M21 20H3"/>',
   goals: '<path d="M3 20l6.5-12 4 7 2.5-4 5 9z"/><path d="M9.5 8V3l4 1.6-4 1.6"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const calendar = makeCalendar({
-  esc, ring, fmtDate, get, options, goalOptions, openDialog, foot, choose, sure, toast, days, taskItem, taskDialog, freshTask, postpone,
+const kit = {
+  cap, fmt, esc, ring, fmtDate, get, options, goalOptions, openDialog, foot, choose, sure, toast, days, taskItem, taskDialog, freshTask, postpone,
   today: () => today, render: () => render(),
   hold: (on) => { dragId = on ? 'grid' : null; if (!on && renderLater) render(); }, closeDialog: () => dlg.close(),
-});
+};
+const extras = makeExtras(kit);
+const moneyView = makeMoney(kit);
+const calendar = makeCalendar({ ...kit, wheelCard: extras.wheelCard });
 const VIEWS = {
   today: ['Сегодня', viewToday], board: ['Доска', viewBoard], calendar: ['Календарь', calendar.viewCalendar],
-  goals: ['Цели', viewGoals], overview: ['Обзор', calendar.viewOverview], settings: ['Настройки', viewSettings],
+  money: ['Деньги', moneyView.viewMoney], goals: ['Цели', viewGoals], overview: ['Обзор', calendar.viewOverview], settings: ['Настройки', viewSettings],
 };
 const route = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'today');
 
@@ -520,6 +527,7 @@ function render() {
   const r = route();
   if (dragId) { renderLater = true; return; } // не выдёргиваем карточку из-под мыши
   renderLater = false;
+  extras.applyTheme();
   $('#gear').toggleAttribute('aria-current', r === 'settings');
   $('#nav').innerHTML = Object.entries(VIEWS).filter(([k]) => k !== 'settings').map(([k, [t]]) => `<a href="#${k}"${k === r ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</a>`).join('');
   const el = document.activeElement;
@@ -724,7 +732,7 @@ const forms = {
   },
 };
 
-Object.assign(actions, calendar.actions, {
+Object.assign(actions, calendar.actions, moneyView.actions, extras.actions, {
   refresh: async () => {
     if (!sync.connected) { toast('Сначала подключи синхронизацию в настройках'); location.hash = 'settings'; return; }
     swReg?.update().catch(() => {});
@@ -733,8 +741,8 @@ Object.assign(actions, calendar.actions, {
   },
   reload: () => location.reload(),
 });
-Object.assign(changes, calendar.changes);
-Object.assign(forms, calendar.forms);
+Object.assign(changes, calendar.changes, moneyView.changes, extras.changes);
+Object.assign(forms, calendar.forms, moneyView.forms, extras.forms);
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
