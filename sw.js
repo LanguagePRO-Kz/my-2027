@@ -1,5 +1,5 @@
 // Работа без интернета: все файлы планера лежат в кэше. Запросы к GitHub сюда не попадают.
-const VERSION = '74958d4431af';
+const VERSION = 'fa4ff94f1220';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/db.js', 'js/hero.js', 'js/model.js', 'js/parse.js', 'js/sync.js',
   'fonts/PTSans-Regular.woff', 'fonts/PTSans-Bold.woff', 'fonts/PTSansNarrow-Bold.woff',

@@ -11,7 +11,7 @@ const dlg = $('#dlg');
 const ask = $('#ask');
 let today = M.dayKey();
 
-const ui = { quick: null, addDaily: false, lane: 'week', boardGoal: '', goalView: 'active', open: new Set() };
+const ui = { version: 'без офлайн-режима', quick: null, addDaily: false, lane: 'week', boardGoal: '', goalView: 'active', open: new Set() };
 
 /* ---------- мелкие помощники ---------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -467,7 +467,7 @@ function viewSettings() {
     <section class="card"><h2>Копия данных</h2><p style="margin:8px 0 14px">Всё хранится на этом устройстве, записей: ${fmt(n)}. Скачай копию, чтобы не потерять данные. При загрузке записи объединяются: остаётся та, что изменена позже.</p>
       <div class="row"><button class="btn main" data-act="export">Скачать копию</button><button class="btn" data-act="import">Загрузить из файла</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden></section>
-    <section class="card"><h2>Синхронизация</h2>${syncCard()}</section></div>`;
+    <section class="card"><h2>Синхронизация</h2>${syncCard()}</section><p class="muted small">Версия ${esc(ui.version)}</p></div>`;
 }
 
 /* ---------- отрисовка ---------- */
@@ -662,6 +662,8 @@ const forms = {
     btn.disabled = true;
     const ok = await connect(f.repo.value, f.token.value);
     if (ok) toast('Синхронизация включена');
+    // Неудачный токен убираем, иначе следующий вставится за ним вплотную.
+    else if ($('#sync-token')) { $('#sync-token').value = ''; $('#sync-token').focus(); }
   },
   addToday: async (f) => {
     const x = parseLine(f.title.value, today);
@@ -788,6 +790,9 @@ try {
   await startSync(render);
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Версия файлов, с которыми открыта эта страница.
+  const cache = (await caches?.keys?.().catch(() => []))?.find((k) => k.startsWith('my2027-'));
+  if (cache) { ui.version = cache.slice(7); if (route() === 'settings') render(); }
 } catch (e) {
   main.innerHTML = `<section class="card"><h2>Не удалось открыть хранилище</h2><p>${esc(e?.message)}</p><p>Проверь, что браузер не в режиме инкогнито, и обнови страницу.</p></section>`;
 }
